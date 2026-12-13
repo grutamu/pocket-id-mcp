@@ -53,6 +53,9 @@ Feature: Admin tools
     Then get_current_version reports Pocket ID's own version
     And get_latest_version reports a version
     And health_check succeeds
+    And liveness_check succeeds
+    And get_admin_warnings returns a warnings list
+    And list_features returns feature statuses
     And list_all_audit_logs returns an audit-log page
     And list_my_audit_logs returns an audit-log page
     And list_audit_log_users maps user ids to usernames

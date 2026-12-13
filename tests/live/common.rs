@@ -329,7 +329,27 @@ async fn bootstrap_api_keys(base_url: &str) -> (ApiKey, ApiKey) {
             }
         }
     };
-    (mint("live-suite").await, mint("live-suite-spare").await)
+    let (primary, spare) = (mint("live-suite").await, mint("live-suite-spare").await);
+
+    // Pocket ID v3 defaults `allowUserSignups` to `disabled`, which makes
+    // POST /api/admin/signup-tokens return 403. Enable token-based signups on
+    // the ephemeral test container so the signup-token scenario can exercise
+    // creation, listing, and deletion.
+    let resp = http
+        .patch(format!("{base_url}/api/admin/application-configuration"))
+        .header("X-API-KEY", &primary.token)
+        .json(&json!({"allowUserSignups": "withToken"}))
+        .send()
+        .await
+        .expect("enable token signups");
+    let status = resp.status();
+    let text = resp.text().await.unwrap_or_default();
+    assert!(
+        status.is_success(),
+        "enabling allowUserSignups=withToken failed: {status}: {text}"
+    );
+
+    (primary, spare)
 }
 
 // ---------------------------------------------------------------------------

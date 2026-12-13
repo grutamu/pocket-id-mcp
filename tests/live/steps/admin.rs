@@ -303,10 +303,32 @@ async fn version_matches(w: &mut LiveWorld) {
 async fn latest_version(w: &mut LiveWorld) {
     let latest = w.mcp().call_json("get_latest_version", Value::Null).await;
     let v = str_of(&latest["result"], "latestVersion");
-    assert!(
-        v.starts_with(|c: char| c.is_ascii_digit()),
-        "latest version: {v}"
-    );
+    let upstream = w.env.get_ok("/api/version/latest").await;
+    assert_eq!(v, str_of(&upstream, "latestVersion"));
+    if !v.is_empty() {
+        assert!(
+            v.starts_with(|c: char| c.is_ascii_digit()),
+            "latest version: {v}"
+        );
+    }
+}
+
+#[then("liveness_check succeeds")]
+async fn liveness_ok(w: &mut LiveWorld) {
+    let live = w.mcp().call("liveness_check", Value::Null).await;
+    assert!(!text_of(&live).is_empty());
+}
+
+#[then("get_admin_warnings returns a warnings list")]
+async fn admin_warnings(w: &mut LiveWorld) {
+    let res = w.mcp().call_json("get_admin_warnings", Value::Null).await;
+    assert!(res["warnings"].is_array(), "get_admin_warnings: {res}");
+}
+
+#[then("list_features returns feature statuses")]
+async fn features_listed(w: &mut LiveWorld) {
+    let res = w.mcp().call_json("list_features", Value::Null).await;
+    assert!(res["result"].is_object(), "list_features: {res}");
 }
 
 #[then("health_check succeeds")]

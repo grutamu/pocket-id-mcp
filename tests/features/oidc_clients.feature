@@ -30,19 +30,21 @@ Feature: OIDC client tools
       | skipConsent        | true                           |
       | pkceEnabled        | true                           |
 
+  # Pocket ID v3 enables autoCreateClientSecret by default, so a newly created
+  # confidential client already has 1 initial secret before we add 2 more.
   Scenario: Client secrets coexist and die independently
     Given a confidential OIDC client "{unique}"
     When I set its secret to "{unique}-chosen-secret"
     Then Pocket ID accepts "{unique}-chosen-secret" as that client's credential
     But Pocket ID rejects "definitely-not-the-secret" as that client's credential
     When I add a generated secret
-    Then that client has 2 secrets listed
+    Then that client has 3 secrets listed
     And Pocket ID accepts the new secret as that client's credential
     And Pocket ID accepts "{unique}-chosen-secret" as that client's credential
     When I delete the first secret
     Then Pocket ID rejects "{unique}-chosen-secret" as that client's credential
     And Pocket ID accepts the new secret as that client's credential
-    And that client has 1 secrets listed
+    And that client has 2 secrets listed
 
   Scenario: Previewing a client for a user reports that user's claims
     Given a confidential OIDC client "{unique}"
