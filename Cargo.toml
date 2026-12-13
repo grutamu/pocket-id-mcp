@@ -30,7 +30,7 @@ schemars = "1"
 axum = "0.8"
 tower-http = { version = "0.6", features = ["trace", "limit"] }
 subtle = "2"
-jsonwebtoken = "9"
+jsonwebtoken = "10"
 base64 = "0.22"
 percent-encoding = "2"
 anyhow = "1"
