@@ -203,6 +203,8 @@ pub struct UpdateApiDefinitionParams {
     pub api_id: String,
     /// New display name.
     pub name: String,
+    /// Optional signing algorithm for access tokens issued for this API.
+    pub access_token_signing_alg: Option<TokenSigningAlg>,
 }
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -221,6 +223,105 @@ pub struct GroupAllowedClientsParams {
     pub group_id: String,
     /// Complete set of OIDC client IDs this group grants access to.
     pub oidc_client_ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimMappingPolicyIdParam {
+    /// Claim mapping policy ID.
+    pub policy_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimMappingPolicyClientsParams {
+    /// Claim mapping policy ID.
+    pub policy_id: String,
+    #[serde(flatten)]
+    pub list: SearchListParams,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ClaimMappingPolicyClientParams {
+    /// Claim mapping policy ID.
+    pub policy_id: String,
+    /// OIDC client ID.
+    pub client_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateClaimMappingPolicyParams {
+    /// Policy display name (required, max 255 chars).
+    pub name: String,
+    /// Whether this policy is the default for clients without an explicit policy.
+    pub is_default: Option<bool>,
+    /// Claim mapping rules belonging to this policy.
+    pub claim_mappings: Option<Vec<ClaimMappingInput>>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateClaimMappingPolicyParams {
+    /// Claim mapping policy ID.
+    pub policy_id: String,
+    /// Policy display name (required, max 255 chars).
+    pub name: String,
+    /// Whether this policy is the default for clients without an explicit policy.
+    pub is_default: Option<bool>,
+    /// Claim mapping rules belonging to this policy.
+    pub claim_mappings: Option<Vec<ClaimMappingInput>>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PreviewClaimMappingPolicyParams {
+    /// User ID to preview claim mappings for.
+    pub user_id: String,
+    /// Claim mapping rules to evaluate.
+    pub claim_mappings: Option<Vec<ClaimMappingInput>>,
+    /// Scopes to include in the preview (e.g. ["openid", "profile", "email"]).
+    pub scopes: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CustomScopeIdParam {
+    /// Custom scope ID.
+    pub scope_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CreateCustomScopeParams {
+    /// Scope key requested by OAuth clients (required, max 128 chars).
+    pub key: String,
+    /// Human-readable display name (required, max 255 chars).
+    pub name: String,
+    /// Consent screen description (required, max 1000 chars).
+    pub description: String,
+    /// Optional icon identifier (max 64 chars).
+    pub icon: Option<String>,
+    /// Optional list of claim-mapping policy IDs using this scope.
+    pub policies: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateCustomScopeParams {
+    /// Custom scope ID.
+    pub scope_id: String,
+    /// Scope key requested by OAuth clients (required, max 128 chars).
+    pub key: String,
+    /// Human-readable display name (required, max 255 chars).
+    pub name: String,
+    /// Consent screen description (required, max 1000 chars).
+    pub description: String,
+    /// Optional icon identifier (max 64 chars).
+    pub icon: Option<String>,
+    /// Optional list of claim-mapping policy IDs using this scope.
+    pub policies: Option<Vec<String>>,
 }
 
 fn light_query(light: Option<bool>) -> Vec<(String, String)> {
@@ -242,7 +343,7 @@ impl PocketIdServer {
         Parameters(p): Parameters<SearchListParams>,
     ) -> Result<Json<Paginated<OidcClient>>, String> {
         self.client
-            .json(Method::GET, "/api/oidc/clients", &p.to_query(), NO_BODY)
+            .json(Method::GET, "/api/admin/clients", &p.to_query(), NO_BODY)
             .await
             .tool_json()
     }
@@ -255,23 +356,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/oidc/clients/{}", client_seg(&p.client_id)),
-                &[],
-                NO_BODY,
-            )
-            .await
-            .tool_json()
-    }
-
-    #[tool(description = "Get an OIDC client's public metadata (name, type, logo flags).")]
-    pub async fn get_oidc_client_metadata(
-        &self,
-        Parameters(p): Parameters<ClientIdParam>,
-    ) -> Result<Json<OidcClientMetaData>, String> {
-        self.client
-            .json(
-                Method::GET,
-                &format!("/api/oidc/clients/{}/meta", client_seg(&p.client_id)),
+                &format!("/api/admin/clients/{}", client_seg(&p.client_id)),
                 &[],
                 NO_BODY,
             )
@@ -294,7 +379,7 @@ impl PocketIdServer {
             .json(
                 Method::GET,
                 &format!(
-                    "/api/oidc/clients/{}/preview/{}",
+                    "/api/admin/clients/{}/preview/{}",
                     client_seg(&p.client_id),
                     seg(&p.user_id)
                 ),
@@ -313,7 +398,7 @@ impl PocketIdServer {
         match self
             .client
             .binary(
-                &format!("/api/oidc/clients/{}/logo", client_seg(&p.client_id)),
+                &format!("/api/clients/{}/logo", client_seg(&p.client_id)),
                 &light_query(p.light),
             )
             .await
@@ -331,7 +416,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/oidc/users/{}/authorized-clients", seg(&p.user_id)),
+                &format!("/api/admin/users/{}/authorized-clients", seg(&p.user_id)),
                 &with_launch_url_filter(p.list.to_query(), p.has_launch_url),
                 NO_BODY,
             )
@@ -347,7 +432,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                "/api/oidc/users/me/authorized-clients",
+                "/api/users/me/authorized-clients",
                 &with_launch_url_filter(p.list.to_query(), p.has_launch_url),
                 NO_BODY,
             )
@@ -363,7 +448,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                "/api/oidc/users/me/clients",
+                "/api/users/me/clients",
                 &with_launch_url_filter(p.list.to_query(), p.has_launch_url),
                 NO_BODY,
             )
@@ -381,7 +466,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/oidc/clients/{}/secrets", client_seg(&p.client_id)),
+                &format!("/api/admin/clients/{}/secrets", client_seg(&p.client_id)),
                 &[],
                 NO_BODY,
             )
@@ -399,7 +484,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/api-access/{}/apis", client_seg(&p.client_id)),
+                &format!("/api/admin/api-access/{}/apis", client_seg(&p.client_id)),
                 &[],
                 NO_BODY,
             )
@@ -418,7 +503,7 @@ impl PocketIdServer {
             .json(
                 Method::GET,
                 &format!(
-                    "/api/api-access/{}/assignable-apis",
+                    "/api/admin/api-access/{}/assignable-apis",
                     client_seg(&p.client_id)
                 ),
                 &p.list.to_query(),
@@ -438,7 +523,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/apis/{}/clients", seg(&p.api_id)),
+                &format!("/api/admin/apis/{}/clients", seg(&p.api_id)),
                 &p.list.to_query(),
                 NO_BODY,
             )
@@ -456,7 +541,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/apis/{}/assignable-clients", seg(&p.api_id)),
+                &format!("/api/admin/apis/{}/assignable-clients", seg(&p.api_id)),
                 &p.list.to_query(),
                 NO_BODY,
             )
@@ -470,7 +555,7 @@ impl PocketIdServer {
         Parameters(p): Parameters<SearchListParams>,
     ) -> Result<Json<Paginated<ApiDefinition>>, String> {
         self.client
-            .json(Method::GET, "/api/apis", &p.to_query(), NO_BODY)
+            .json(Method::GET, "/api/admin/apis", &p.to_query(), NO_BODY)
             .await
             .tool_json()
     }
@@ -483,12 +568,135 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/apis/{}", seg(&p.api_id)),
+                &format!("/api/admin/apis/{}", seg(&p.api_id)),
                 &[],
                 NO_BODY,
             )
             .await
             .tool_json()
+    }
+
+    #[tool(
+        description = "List claim mapping policies, with optional search, pagination, and sorting."
+    )]
+    pub async fn list_claim_mapping_policies(
+        &self,
+        Parameters(p): Parameters<SearchListParams>,
+    ) -> Result<Json<Paginated<ClaimMappingPolicyMetadata>>, String> {
+        self.client
+            .json(
+                Method::GET,
+                "/api/admin/claim-mapping-policies",
+                &p.to_query(),
+                NO_BODY,
+            )
+            .await
+            .tool_json()
+    }
+
+    #[tool(description = "Get a claim mapping policy by ID, including its mapping rules.")]
+    pub async fn get_claim_mapping_policy(
+        &self,
+        Parameters(p): Parameters<ClaimMappingPolicyIdParam>,
+    ) -> Result<Json<ClaimMappingPolicy>, String> {
+        self.client
+            .json(
+                Method::GET,
+                &format!("/api/admin/claim-mapping-policies/{}", seg(&p.policy_id)),
+                &[],
+                NO_BODY,
+            )
+            .await
+            .tool_json()
+    }
+
+    #[tool(
+        description = "Preview the access token, ID token, and userinfo claims produced by a set of claim mapping rules for a user."
+    )]
+    pub async fn preview_claim_mapping_policy(
+        &self,
+        Parameters(p): Parameters<PreviewClaimMappingPolicyParams>,
+    ) -> Result<Json<OidcClientPreview>, String> {
+        let mut body = serde_json::json!({ "userId": p.user_id });
+        if let Some(mappings) = &p.claim_mappings {
+            body["claimMappings"] = serde_json::json!(mappings);
+        }
+        if let Some(scopes) = &p.scopes {
+            body["scopes"] = serde_json::json!(scopes);
+        }
+        self.client
+            .json(
+                Method::POST,
+                "/api/admin/claim-mapping-policies/preview",
+                &[],
+                Some(&body),
+            )
+            .await
+            .tool_json()
+    }
+
+    #[tool(description = "List clients assigned to a claim mapping policy.")]
+    pub async fn list_claim_mapping_policy_clients(
+        &self,
+        Parameters(p): Parameters<ClaimMappingPolicyClientsParams>,
+    ) -> Result<Json<Paginated<OidcClientMetaData>>, String> {
+        self.client
+            .json(
+                Method::GET,
+                &format!(
+                    "/api/admin/claim-mapping-policies/{}/clients",
+                    seg(&p.policy_id)
+                ),
+                &p.list.to_query(),
+                NO_BODY,
+            )
+            .await
+            .tool_json()
+    }
+
+    #[tool(description = "List clients that can still be assigned to a claim mapping policy.")]
+    pub async fn list_claim_mapping_policy_assignable_clients(
+        &self,
+        Parameters(p): Parameters<ClaimMappingPolicyClientsParams>,
+    ) -> Result<Json<Paginated<OidcClientMetaData>>, String> {
+        self.client
+            .json(
+                Method::GET,
+                &format!(
+                    "/api/admin/claim-mapping-policies/{}/assignable-clients",
+                    seg(&p.policy_id)
+                ),
+                &p.list.to_query(),
+                NO_BODY,
+            )
+            .await
+            .tool_json()
+    }
+
+    #[tool(
+        description = "List custom OAuth scopes, with optional search, pagination, and sorting."
+    )]
+    pub async fn list_custom_scopes(
+        &self,
+        Parameters(p): Parameters<SearchListParams>,
+    ) -> Result<Json<Paginated<CustomScope>>, String> {
+        self.client
+            .json(
+                Method::GET,
+                "/api/admin/custom-scopes",
+                &p.to_query(),
+                NO_BODY,
+            )
+            .await
+            .tool_json()
+    }
+
+    #[tool(description = "List the keys of all configured custom OAuth scopes.")]
+    pub async fn list_custom_scope_keys(&self) -> Result<Json<Enveloped<Vec<String>>>, String> {
+        self.client
+            .json(Method::GET, "/api/admin/custom-scopes/keys", &[], NO_BODY)
+            .await
+            .tool_enveloped()
     }
 }
 
@@ -499,14 +707,14 @@ impl PocketIdServer {
 #[tool_router(router = oidc_write_tools, vis = "pub(crate)")]
 impl PocketIdServer {
     #[tool(
-        description = "Create an OIDC client. For confidential clients, call create_oidc_client_secret afterwards to obtain the secret."
+        description = "Create an OIDC client. For confidential clients, call create_oidc_client_secret afterwards to obtain the secret (unless autoCreateClientSecret is enabled, in which case createdSecret is returned here)."
     )]
     pub async fn create_oidc_client(
         &self,
         Parameters(p): Parameters<OidcClientInput>,
     ) -> Result<Json<OidcClient>, String> {
         self.client
-            .json(Method::POST, "/api/oidc/clients", &[], Some(&p))
+            .json(Method::POST, "/api/admin/clients", &[], Some(&p))
             .await
             .tool_json()
     }
@@ -521,7 +729,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/oidc/clients/{}", client_seg(&p.client_id)),
+                &format!("/api/admin/clients/{}", client_seg(&p.client_id)),
                 &[],
                 Some(&p.client),
             )
@@ -539,7 +747,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::DELETE,
-                &format!("/api/oidc/clients/{}", client_seg(&p.client_id)),
+                &format!("/api/admin/clients/{}", client_seg(&p.client_id)),
                 &[],
                 NO_BODY,
             )
@@ -566,7 +774,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::POST,
-                &format!("/api/oidc/clients/{}/secrets", client_seg(&p.client_id)),
+                &format!("/api/admin/clients/{}/secrets", client_seg(&p.client_id)),
                 &[],
                 body.as_ref(),
             )
@@ -585,7 +793,7 @@ impl PocketIdServer {
             .empty(
                 Method::DELETE,
                 &format!(
-                    "/api/oidc/clients/{}/secrets/{}",
+                    "/api/admin/clients/{}/secrets/{}",
                     client_seg(&p.client_id),
                     seg(&p.secret_id)
                 ),
@@ -613,7 +821,7 @@ impl PocketIdServer {
             .json(
                 Method::PUT,
                 &format!(
-                    "/api/oidc/clients/{}/allowed-user-groups",
+                    "/api/admin/clients/{}/allowed-user-groups",
                     client_seg(&p.client_id)
                 ),
                 &[],
@@ -633,7 +841,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::POST,
-                &format!("/api/oidc/clients/{}/refresh", client_seg(&p.client_id)),
+                &format!("/api/admin/clients/{}/refresh", client_seg(&p.client_id)),
                 &[],
                 NO_BODY,
             )
@@ -656,7 +864,7 @@ impl PocketIdServer {
         self.client
             .upload(
                 Method::POST,
-                &format!("/api/oidc/clients/{}/logo", client_seg(&p.client_id)),
+                &format!("/api/admin/clients/{}/logo", client_seg(&p.client_id)),
                 &light_query(p.light),
                 file,
             )
@@ -673,7 +881,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::DELETE,
-                &format!("/api/oidc/clients/{}/logo", client_seg(&p.client_id)),
+                &format!("/api/admin/clients/{}/logo", client_seg(&p.client_id)),
                 &light_query(p.light),
                 NO_BODY,
             )
@@ -692,9 +900,12 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/user-groups/{}/allowed-oidc-clients", seg(&p.group_id)),
+                &format!(
+                    "/api/admin/user-groups/{}/allowed-clients",
+                    seg(&p.group_id)
+                ),
                 &[],
-                Some(&serde_json::json!({ "oidcClientIds": p.oidc_client_ids })),
+                Some(&serde_json::json!({ "clientIds": p.oidc_client_ids })),
             )
             .await
             .tool_json()
@@ -709,7 +920,7 @@ impl PocketIdServer {
             .empty(
                 Method::DELETE,
                 &format!(
-                    "/api/oidc/users/me/authorized-clients/{}",
+                    "/api/users/me/authorized-clients/{}",
                     client_seg(&p.client_id)
                 ),
                 &[],
@@ -741,7 +952,7 @@ impl PocketIdServer {
             .json(
                 Method::PUT,
                 &format!(
-                    "/api/apis/{}/clients/{}",
+                    "/api/admin/apis/{}/clients/{}",
                     seg(&p.api_id),
                     client_seg(&p.client_id)
                 ),
@@ -763,7 +974,7 @@ impl PocketIdServer {
             .empty(
                 Method::DELETE,
                 &format!(
-                    "/api/apis/{}/clients/{}",
+                    "/api/admin/apis/{}/clients/{}",
                     seg(&p.api_id),
                     client_seg(&p.client_id)
                 ),
@@ -794,7 +1005,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/apis/{}/cimd-access", seg(&p.api_id)),
+                &format!("/api/admin/apis/{}/cimd-access", seg(&p.api_id)),
                 &[],
                 Some(&body),
             )
@@ -812,7 +1023,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::POST,
-                "/api/apis",
+                "/api/admin/apis",
                 &[],
                 Some(&serde_json::json!({ "name": p.name, "resource": p.resource })),
             )
@@ -820,17 +1031,23 @@ impl PocketIdServer {
             .tool_json()
     }
 
-    #[tool(description = "Rename an API definition.")]
+    #[tool(
+        description = "Update an API definition's name and optional access-token signing algorithm."
+    )]
     pub async fn update_api_definition(
         &self,
         Parameters(p): Parameters<UpdateApiDefinitionParams>,
     ) -> Result<Json<ApiDefinition>, String> {
+        let mut body = serde_json::json!({ "name": p.name });
+        if let Some(alg) = p.access_token_signing_alg {
+            body["accessTokenSigningAlg"] = serde_json::json!(alg);
+        }
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/apis/{}", seg(&p.api_id)),
+                &format!("/api/admin/apis/{}", seg(&p.api_id)),
                 &[],
-                Some(&serde_json::json!({ "name": p.name })),
+                Some(&body),
             )
             .await
             .tool_json()
@@ -844,7 +1061,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::DELETE,
-                &format!("/api/apis/{}", seg(&p.api_id)),
+                &format!("/api/admin/apis/{}", seg(&p.api_id)),
                 &[],
                 NO_BODY,
             )
@@ -861,11 +1078,192 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/apis/{}/permissions", seg(&p.api_id)),
+                &format!("/api/admin/apis/{}/permissions", seg(&p.api_id)),
                 &[],
                 Some(&serde_json::json!({ "permissions": p.permissions })),
             )
             .await
             .tool_json()
+    }
+
+    #[tool(description = "Create a claim mapping policy.")]
+    pub async fn create_claim_mapping_policy(
+        &self,
+        Parameters(p): Parameters<CreateClaimMappingPolicyParams>,
+    ) -> Result<Json<ClaimMappingPolicy>, String> {
+        let mut body = serde_json::json!({ "name": p.name });
+        if let Some(is_default) = p.is_default {
+            body["isDefault"] = serde_json::json!(is_default);
+        }
+        if let Some(mappings) = &p.claim_mappings {
+            body["claimMappings"] = serde_json::json!(mappings);
+        }
+        self.client
+            .json(
+                Method::POST,
+                "/api/admin/claim-mapping-policies",
+                &[],
+                Some(&body),
+            )
+            .await
+            .tool_json()
+    }
+
+    #[tool(description = "Update a claim mapping policy by ID.")]
+    pub async fn update_claim_mapping_policy(
+        &self,
+        Parameters(p): Parameters<UpdateClaimMappingPolicyParams>,
+    ) -> Result<Json<ClaimMappingPolicy>, String> {
+        let mut body = serde_json::json!({ "name": p.name });
+        if let Some(is_default) = p.is_default {
+            body["isDefault"] = serde_json::json!(is_default);
+        }
+        if let Some(mappings) = &p.claim_mappings {
+            body["claimMappings"] = serde_json::json!(mappings);
+        }
+        self.client
+            .json(
+                Method::PUT,
+                &format!("/api/admin/claim-mapping-policies/{}", seg(&p.policy_id)),
+                &[],
+                Some(&body),
+            )
+            .await
+            .tool_json()
+    }
+
+    #[tool(description = "Delete a claim mapping policy.")]
+    pub async fn delete_claim_mapping_policy(
+        &self,
+        Parameters(p): Parameters<ClaimMappingPolicyIdParam>,
+    ) -> Result<String, String> {
+        self.client
+            .empty(
+                Method::DELETE,
+                &format!("/api/admin/claim-mapping-policies/{}", seg(&p.policy_id)),
+                &[],
+                NO_BODY,
+            )
+            .await
+            .map(|_| format!("claim mapping policy {} deleted", p.policy_id))
+            .map_err(err_str)
+    }
+
+    #[tool(description = "Assign a client to a claim mapping policy.")]
+    pub async fn assign_claim_mapping_policy_client(
+        &self,
+        Parameters(p): Parameters<ClaimMappingPolicyClientParams>,
+    ) -> Result<String, String> {
+        self.client
+            .empty(
+                Method::POST,
+                &format!(
+                    "/api/admin/claim-mapping-policies/{}/clients/{}",
+                    seg(&p.policy_id),
+                    client_seg(&p.client_id)
+                ),
+                &[],
+                NO_BODY,
+            )
+            .await
+            .map(|_| {
+                format!(
+                    "client {} assigned to claim mapping policy {}",
+                    p.client_id, p.policy_id
+                )
+            })
+            .map_err(err_str)
+    }
+
+    #[tool(description = "Detach a client from a claim mapping policy.")]
+    pub async fn detach_claim_mapping_policy_client(
+        &self,
+        Parameters(p): Parameters<ClaimMappingPolicyClientParams>,
+    ) -> Result<String, String> {
+        self.client
+            .empty(
+                Method::DELETE,
+                &format!(
+                    "/api/admin/claim-mapping-policies/{}/clients/{}",
+                    seg(&p.policy_id),
+                    client_seg(&p.client_id)
+                ),
+                &[],
+                NO_BODY,
+            )
+            .await
+            .map(|_| {
+                format!(
+                    "client {} detached from claim mapping policy {}",
+                    p.client_id, p.policy_id
+                )
+            })
+            .map_err(err_str)
+    }
+
+    #[tool(description = "Create a custom OAuth scope.")]
+    pub async fn create_custom_scope(
+        &self,
+        Parameters(p): Parameters<CreateCustomScopeParams>,
+    ) -> Result<Json<CustomScope>, String> {
+        let mut body = serde_json::json!({
+            "key": p.key,
+            "name": p.name,
+            "description": p.description,
+        });
+        if let Some(icon) = &p.icon {
+            body["icon"] = serde_json::json!(icon);
+        }
+        if let Some(policies) = &p.policies {
+            body["policies"] = serde_json::json!(policies);
+        }
+        self.client
+            .json(Method::POST, "/api/admin/custom-scopes", &[], Some(&body))
+            .await
+            .tool_json()
+    }
+
+    #[tool(description = "Update a custom OAuth scope by ID.")]
+    pub async fn update_custom_scope(
+        &self,
+        Parameters(p): Parameters<UpdateCustomScopeParams>,
+    ) -> Result<Json<CustomScope>, String> {
+        let mut body = serde_json::json!({
+            "key": p.key,
+            "name": p.name,
+            "description": p.description,
+        });
+        if let Some(icon) = &p.icon {
+            body["icon"] = serde_json::json!(icon);
+        }
+        if let Some(policies) = &p.policies {
+            body["policies"] = serde_json::json!(policies);
+        }
+        self.client
+            .json(
+                Method::PUT,
+                &format!("/api/admin/custom-scopes/{}", seg(&p.scope_id)),
+                &[],
+                Some(&body),
+            )
+            .await
+            .tool_json()
+    }
+
+    #[tool(description = "Delete a custom OAuth scope.")]
+    pub async fn delete_custom_scope(
+        &self,
+        Parameters(p): Parameters<CustomScopeIdParam>,
+    ) -> Result<String, String> {
+        self.client
+            .empty(
+                Method::DELETE,
+                &format!("/api/admin/custom-scopes/{}", seg(&p.scope_id)),
+                &[],
+                NO_BODY,
+            )
+            .await
+            .map(|_| format!("custom scope {} deleted", p.scope_id))
+            .map_err(err_str)
     }
 }

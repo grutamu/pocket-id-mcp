@@ -143,7 +143,18 @@ desecure()
 check("admin bootstrap via signup/setup", "access_token" in session.cookies)
 
 r = session.post(f"{POCKET_URL}/api/api-keys",
-                 json={"name": "oauth-e2e", "expiresAt": "2027-01-01T00:00:00Z"})
+                 json={
+                     "name": "oauth-e2e",
+                     "expiresAt": "2030-01-01T00:00:00Z",
+                     "scopes": [
+                         "users:read", "users:write",
+                         "groups:read", "groups:write",
+                         "clients:read", "clients:write",
+                         "apis:read", "apis:write",
+                         "config:read", "config:write",
+                         "audit-logs:read",
+                     ],
+                 })
 r.raise_for_status()
 API_KEY = r.json()["token"]
 open(f"{SCRATCH}/oauth_apikey.txt", "w").write(API_KEY)

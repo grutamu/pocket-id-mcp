@@ -57,6 +57,9 @@ pub const CONNECT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(
 /// uploads and paginated listings, small enough that a hung upstream fails
 /// instead of stalling a tool call forever.
 pub const REQUEST_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
+/// Cap on upload payload size (10 MiB) to prevent memory exhaustion in
+/// containerised deployments when fetching remote URLs or reading local files.
+pub const MAX_UPLOAD_BYTES: usize = 10 * 1024 * 1024;
 
 pub struct PocketIdClient {
     http: reqwest::Client,
@@ -65,6 +68,10 @@ pub struct PocketIdClient {
     /// Permit server-side url uploads to resolve to non-public addresses
     /// (`POCKET_ID_MCP_ALLOW_PRIVATE_UPLOAD_URLS`).
     allow_private_upload_urls: bool,
+    /// Permit `file_path` uploads from the local filesystem. Enabled on stdio
+    /// (where the client shares the host filesystem) and disabled over HTTP
+    /// so remote callers cannot read server-local files like `/proc/self/environ`.
+    allow_local_file_uploads: bool,
 }
 
 /// Whether an address is publicly routable — the SSRF guard for server-side
@@ -81,6 +88,7 @@ fn is_public_address(ip: std::net::IpAddr) -> bool {
                 || v4.is_broadcast()
                 || v4.is_documentation()
                 || v4.is_unspecified()
+                || v4.is_multicast()
                 // "this network" (0.0.0.0/8)
                 || o[0] == 0
                 // carrier-grade NAT (100.64.0.0/10)
@@ -99,12 +107,23 @@ fn is_public_address(ip: std::net::IpAddr) -> bool {
             let seg = v6.segments();
             !(v6.is_loopback()
                 || v6.is_unspecified()
+                || v6.is_multicast()
                 // unique local (fc00::/7)
                 || (seg[0] & 0xfe00) == 0xfc00
                 // link local (fe80::/10)
                 || (seg[0] & 0xffc0) == 0xfe80
+                // deprecated site-local (fec0::/10)
+                || (seg[0] & 0xffc0) == 0xfec0
                 // documentation (2001:db8::/32)
-                || (seg[0] == 0x2001 && seg[1] == 0xdb8))
+                || (seg[0] == 0x2001 && seg[1] == 0xdb8)
+                // NAT64 well-known prefix (64:ff9b::/96) and local-use (64:ff9b:1::/48)
+                || (seg[0] == 0x0064 && seg[1] == 0xff9b)
+                // discard-only (100::/64)
+                || (seg[0] == 0x0100 && seg[1] == 0 && seg[2] == 0 && seg[3] == 0)
+                // Teredo (2001::/32)
+                || (seg[0] == 0x2001 && seg[1] == 0)
+                // 6to4 (2002::/16)
+                || seg[0] == 0x2002)
         }
     }
 }
@@ -153,17 +172,28 @@ impl PocketIdClient {
                 .user_agent(concat!("pocket-id-mcp/", env!("CARGO_PKG_VERSION")))
                 .connect_timeout(CONNECT_TIMEOUT)
                 .timeout(REQUEST_TIMEOUT)
+                // Never follow redirects automatically: reqwest preserves custom
+                // headers like X-API-KEY across redirects, which would leak the
+                // admin API key if an upstream or proxy redirected elsewhere.
+                .redirect(reqwest::redirect::Policy::none())
                 .build()
                 .expect("reqwest client construction cannot fail with static config"),
             base_url: base_url.trim_end_matches('/').to_string(),
             api_key,
             allow_private_upload_urls: false,
+            allow_local_file_uploads: true,
         }
     }
 
     /// Opt out of the SSRF guard on url uploads (operator setting).
     pub fn with_private_upload_urls(mut self, allow: bool) -> Self {
         self.allow_private_upload_urls = allow;
+        self
+    }
+
+    /// Enable or disable local `file_path` uploads (disabled on HTTP transport).
+    pub fn with_local_file_uploads(mut self, allow: bool) -> Self {
+        self.allow_local_file_uploads = allow;
         self
     }
 
@@ -297,9 +327,31 @@ impl PocketIdClient {
                 "provide exactly one of file_path or url".to_string(),
             )),
             (Some(path), None) => {
+                if !self.allow_local_file_uploads {
+                    return Err(ApiError::Input(
+                        "file_path uploads are disabled over the HTTP transport; \
+                         provide an https url instead"
+                            .to_string(),
+                    ));
+                }
+                let meta = tokio::fs::metadata(path)
+                    .await
+                    .map_err(|e| ApiError::Input(format!("cannot read {path}: {e}")))?;
+                if meta.len() > MAX_UPLOAD_BYTES as u64 {
+                    return Err(ApiError::Input(format!(
+                        "file {path} exceeds the {} byte upload size limit",
+                        MAX_UPLOAD_BYTES
+                    )));
+                }
                 let bytes = tokio::fs::read(path)
                     .await
                     .map_err(|e| ApiError::Input(format!("cannot read {path}: {e}")))?;
+                if bytes.len() > MAX_UPLOAD_BYTES {
+                    return Err(ApiError::Input(format!(
+                        "file {path} exceeds the {} byte upload size limit",
+                        MAX_UPLOAD_BYTES
+                    )));
+                }
                 let file_name = std::path::Path::new(path)
                     .file_name()
                     .map(|n| n.to_string_lossy().to_string())
@@ -354,6 +406,8 @@ impl PocketIdClient {
                 }
                 let mut builder = reqwest::Client::builder()
                     .user_agent(concat!("pocket-id-mcp/", env!("CARGO_PKG_VERSION")))
+                    .connect_timeout(CONNECT_TIMEOUT)
+                    .timeout(REQUEST_TIMEOUT)
                     // A redirect could point back into the private network
                     // after the target vetted clean; don't follow any.
                     .redirect(reqwest::redirect::Policy::none());
@@ -364,7 +418,7 @@ impl PocketIdClient {
                     .build()
                     .map_err(|e| ApiError::Input(format!("cannot build fetch client: {e}")))?;
                 let operation = format!("fetch {url}");
-                let resp = fetcher.get(parsed.clone()).send().await.map_err(|source| {
+                let mut resp = fetcher.get(parsed.clone()).send().await.map_err(|source| {
                     ApiError::Network {
                         operation: operation.clone(),
                         host: host.clone(),
@@ -387,6 +441,14 @@ impl PocketIdClient {
                         message: "fetching upload source failed".to_string(),
                     });
                 }
+                if let Some(len) = resp.content_length() {
+                    if len > MAX_UPLOAD_BYTES as u64 {
+                        return Err(ApiError::Input(format!(
+                            "upload source exceeds the {} byte size limit",
+                            MAX_UPLOAD_BYTES
+                        )));
+                    }
+                }
                 let content_type = response_media_type(&resp)
                     .filter(|v| !v.is_empty() && v != "application/octet-stream")
                     .unwrap_or_else(|| {
@@ -401,12 +463,22 @@ impl PocketIdClient {
                     .filter(|s| !s.is_empty())
                     .unwrap_or("upload")
                     .to_string();
-                let bytes = resp
-                    .bytes()
+                let mut bytes = Vec::new();
+                while let Some(chunk) = resp
+                    .chunk()
                     .await
-                    .map_err(|e| ApiError::Input(format!("reading {url} failed: {e}")))?;
+                    .map_err(|e| ApiError::Input(format!("reading {url} failed: {e}")))?
+                {
+                    if bytes.len().saturating_add(chunk.len()) > MAX_UPLOAD_BYTES {
+                        return Err(ApiError::Input(format!(
+                            "upload source exceeds the {} byte size limit",
+                            MAX_UPLOAD_BYTES
+                        )));
+                    }
+                    bytes.extend_from_slice(&chunk);
+                }
                 Ok(LoadedFile {
-                    bytes: bytes.into(),
+                    bytes,
                     file_name,
                     content_type,
                 })
@@ -447,7 +519,7 @@ mod tests {
     async fn api_key_header_sent_and_error_mapped() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/api/users"))
+            .and(path("/api/admin/users"))
             .and(header("X-API-KEY", "sekrit"))
             .respond_with(ResponseTemplate::new(403).set_body_json(serde_json::json!({
                 "error": "API key lacks permission"
@@ -457,13 +529,13 @@ mod tests {
 
         let client = PocketIdClient::new(&server.uri(), "sekrit".to_string());
         let err = client
-            .json::<serde_json::Value>(Method::GET, "/api/users", &[], NO_BODY)
+            .json::<serde_json::Value>(Method::GET, "/api/admin/users", &[], NO_BODY)
             .await
             .unwrap_err();
         let text = err.to_string();
         assert!(text.contains("403"), "got: {text}");
         assert!(text.contains("API key lacks permission"), "got: {text}");
-        assert!(text.contains("GET /api/users"), "got: {text}");
+        assert!(text.contains("GET /api/admin/users"), "got: {text}");
         assert!(!text.contains("sekrit"), "key leaked: {text}");
     }
 
@@ -472,7 +544,7 @@ mod tests {
         // Port 1 on localhost: nothing listens there.
         let client = PocketIdClient::new("http://127.0.0.1:1", "k".to_string());
         let err = client
-            .json::<serde_json::Value>(Method::GET, "/api/users", &[], NO_BODY)
+            .json::<serde_json::Value>(Method::GET, "/api/admin/users", &[], NO_BODY)
             .await
             .unwrap_err();
         match &err {
@@ -485,7 +557,7 @@ mod tests {
     async fn query_params_forwarded() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/api/users"))
+            .and(path("/api/admin/users"))
             .and(query_param("pagination[page]", "2"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({"data": []})))
             .expect(1)
@@ -496,7 +568,7 @@ mod tests {
         let ok: serde_json::Value = client
             .json(
                 Method::GET,
-                "/api/users",
+                "/api/admin/users",
                 &[("pagination[page]".to_string(), "2".to_string())],
                 NO_BODY,
             )
@@ -572,13 +644,20 @@ mod tests {
             "169.254.169.254",
             "100.64.0.1",
             "0.0.0.0",
+            "224.0.0.1",
             "240.0.0.1",
             "::1",
             "fe80::1",
+            "fec0::1",
             "fc00::1",
             "fd12:3456::1",
             "::ffff:10.0.0.1",
             "2001:db8::1",
+            "ff02::1",
+            "64:ff9b::10.0.0.1",
+            "100::1",
+            "2001::1",
+            "2002:c000:0201::1",
         ];
         for ip in private {
             assert!(!is_public_address(ip.parse::<IpAddr>().unwrap()), "{ip}");
@@ -593,7 +672,7 @@ mod tests {
 
         let server = MockServer::start().await;
         Mock::given(method("PUT"))
-            .and(path("/api/application-images/logo"))
+            .and(path("/api/admin/application-assets/logo"))
             .respond_with(ResponseTemplate::new(204))
             .expect(1)
             .mount(&server)
@@ -610,7 +689,12 @@ mod tests {
         assert_eq!(loaded.file_name, "logo.png");
         assert_eq!(loaded.content_type, "image/png");
         client
-            .upload(Method::PUT, "/api/application-images/logo", &[], loaded)
+            .upload(
+                Method::PUT,
+                "/api/admin/application-assets/logo",
+                &[],
+                loaded,
+            )
             .await
             .unwrap();
     }
@@ -619,7 +703,7 @@ mod tests {
     async fn binary_download_preserves_content_type() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/api/application-images/logo"))
+            .and(path("/api/application-assets/logo"))
             .respond_with(
                 ResponseTemplate::new(200)
                     .insert_header("content-type", "image/svg+xml; charset=utf-8")
@@ -630,7 +714,7 @@ mod tests {
 
         let client = PocketIdClient::new(&server.uri(), "k".to_string());
         let bin = client
-            .binary("/api/application-images/logo", &[])
+            .binary("/api/application-assets/logo", &[])
             .await
             .unwrap();
         assert_eq!(bin.content_type, "image/svg+xml");
@@ -642,6 +726,55 @@ mod tests {
         let client = PocketIdClient::new("https://id.example.com", "super-secret".to_string());
         let debug = format!("{client:?}");
         assert!(!debug.contains("super-secret"));
+    }
+
+    #[tokio::test]
+    async fn local_file_uploads_rejected_when_disabled() {
+        let dir = tempfile::tempdir().unwrap();
+        let file_path = dir.path().join("secret.txt");
+        std::fs::write(&file_path, b"top-secret").unwrap();
+
+        let client = PocketIdClient::new("https://id.example.com", "k".to_string())
+            .with_local_file_uploads(false);
+        let err = client
+            .load_file_source(&FileSource {
+                file_path: Some(file_path.to_string_lossy().to_string()),
+                url: None,
+            })
+            .await
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("disabled over the HTTP transport"),
+            "got: {err}"
+        );
+    }
+
+    #[tokio::test]
+    async fn redirects_are_not_followed_for_api_calls() {
+        let target = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/stolen"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({})))
+            .expect(0)
+            .mount(&target)
+            .await;
+
+        let upstream = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/api/admin/users"))
+            .respond_with(
+                ResponseTemplate::new(302)
+                    .insert_header("location", format!("{}/stolen", target.uri())),
+            )
+            .mount(&upstream)
+            .await;
+
+        let client = PocketIdClient::new(&upstream.uri(), "super-secret".to_string());
+        let err = client
+            .json::<serde_json::Value>(Method::GET, "/api/admin/users", &[], NO_BODY)
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("302"), "got: {err}");
     }
 
     #[test]

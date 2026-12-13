@@ -6,7 +6,7 @@
 //! - `POCKET_ID_LIVE_URL` + `POCKET_ID_LIVE_API_KEY`: use an existing
 //!   instance instead of starting Docker.
 //! - `POCKET_ID_LIVE_IMAGE`: container image; defaults to the Pocket ID
-//!   release the vendored `spec/swagger.yaml` was taken from.
+//!   release the vendored `spec/openapi.json` was taken from.
 //! - `POCKET_ID_LIVE_PORT`: host port for the container (default 1431).
 //!
 //! The container (`pocket-id-mcp-live`) is left running after the run so
@@ -27,8 +27,8 @@ use tokio::process::Command;
 use tokio::sync::OnceCell;
 
 pub const CONTAINER_NAME: &str = "pocket-id-mcp-live";
-/// Pinned to the Pocket ID release described by the vendored swagger spec.
-pub const DEFAULT_IMAGE: &str = "ghcr.io/pocket-id/pocket-id:v2.14.0";
+/// Pinned to the Pocket ID release described by the vendored OpenAPI spec.
+pub const DEFAULT_IMAGE: &str = "ghcr.io/pocket-id/pocket-id:v3.0.0";
 pub const DEFAULT_PORT: u16 = 1431;
 /// The real server binary built by cargo for this test run.
 pub const BIN: &str = env!("CARGO_BIN_EXE_pocket-id-mcp");
@@ -285,16 +285,44 @@ async fn bootstrap_api_keys(base_url: &str) -> (ApiKey, ApiKey) {
             let resp = http
                 .post(format!("{base_url}/api/api-keys"))
                 .header(header::COOKIE, cookie)
-                .json(&json!({"name": name, "expiresAt": "2030-01-01T00:00:00Z"}))
+                .json(&json!({
+                    "name": name,
+                    "expiresAt": "2030-01-01T00:00:00Z",
+                    "scopes": [
+                        "account:read",
+                        "account:write",
+                        "account:passkeys",
+                        "account:api-keys",
+                        "account:apps",
+                        "account:audit-logs",
+                        "users:read",
+                        "users:write",
+                        "users:login-codes",
+                        "users:invite",
+                        "groups:read",
+                        "groups:write",
+                        "clients:read",
+                        "clients:write",
+                        "claim-mapping-policies:read",
+                        "claim-mapping-policies:write",
+                        "apis:read",
+                        "apis:write",
+                        "config:read",
+                        "config:write",
+                        "audit-logs:read",
+                        "admin-access:write"
+                    ]
+                }))
                 .send()
                 .await
                 .expect("api-keys request");
+            let status = resp.status();
+            let text = resp.text().await.unwrap_or_default();
             assert!(
-                resp.status().is_success(),
-                "api key creation failed: {}",
-                resp.status()
+                status.is_success(),
+                "api key creation failed: {status}: {text}"
             );
-            let body: Value = resp.json().await.expect("api key json");
+            let body: Value = serde_json::from_str(&text).expect("api key json");
             ApiKey {
                 id: str_of(&body["apiKey"], "id").to_string(),
                 token: str_of(&body, "token").to_string(),

@@ -106,11 +106,27 @@ fn unauthorized(challenge: &str, reason: &str) -> Response {
     resp
 }
 
+/// Maximum HTTP request body size accepted by the MCP endpoint (2 MiB).
+/// `StreamableHttpService` is mounted as a nested Tower service rather than an
+/// Axum extractor, so Axum's `DefaultBodyLimit` does not apply automatically.
+pub const MAX_HTTP_BODY_BYTES: usize = 2 * 1024 * 1024;
+
+fn sanitize_challenge_param(value: &str) -> String {
+    value
+        .chars()
+        .filter(|c| !c.is_control())
+        .map(|c| match c {
+            '"' | '\\' => '\'',
+            other => other,
+        })
+        .collect()
+}
+
 fn oauth_unauthorized(oauth: &OAuthState, reason: &str) -> Response {
     let challenge = format!(
         "Bearer resource_metadata=\"{}\", error=\"invalid_token\", error_description=\"{}\"",
-        oauth.metadata_url,
-        reason.replace('"', "'")
+        sanitize_challenge_param(&oauth.metadata_url),
+        sanitize_challenge_param(reason),
     );
     unauthorized(&challenge, reason)
 }
@@ -277,10 +293,14 @@ pub fn build_router(
         HttpState::None => mcp,
     };
 
-    // Outermost, so requests rejected by auth are logged too: repeated 401s
-    // and 403s are the visible signature of someone probing a server that
-    // holds an admin API key.
-    routed.layer(access_log_layer())
+    // Outermost, so requests rejected by auth or body limits are logged too:
+    // repeated 401s and 403s are the visible signature of someone probing a
+    // server that holds an admin API key.
+    routed
+        .layer(tower_http::limit::RequestBodyLimitLayer::new(
+            MAX_HTTP_BODY_BYTES,
+        ))
+        .layer(access_log_layer())
 }
 
 /// Field name under which each middleware records the admitted caller.

@@ -1,7 +1,7 @@
 //! OAuth 2.1 bearer-token validation: issuer discovery, JWKS caching,
 //! JWT validation with audience binding, and group-based admission.
 
-use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, Jwk, JwkSet};
+use jsonwebtoken::jwk::{AlgorithmParameters, EllipticCurve, Jwk, JwkSet, PublicKeyUse};
 use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode, decode_header};
 use serde::Deserialize;
 use tokio::sync::RwLock;
@@ -222,6 +222,7 @@ impl Authenticator {
         validation.set_issuer(&[issuer.to_string(), format!("{issuer}/")]);
         validation.set_audience(&[self.resource()]);
         validation.validate_exp = true;
+        validation.validate_nbf = true;
         let data = decode::<serde_json::Value>(token, &key, &validation).map_err(|e| {
             use jsonwebtoken::errors::ErrorKind::*;
             let reason = match e.kind() {
@@ -272,6 +273,11 @@ impl Authenticator {
 /// algorithm invites downgrade and key-confusion attacks (e.g. HS256 keyed
 /// with the public key material).
 fn allowed_algorithms(jwk: &Jwk) -> Result<Vec<Algorithm>, AuthError> {
+    if matches!(jwk.common.public_key_use, Some(PublicKeyUse::Encryption)) {
+        return Err(AuthError::Unauthorized(
+            "token references an encryption key rather than a signing key".to_string(),
+        ));
+    }
     if let Some(key_alg) = jwk.common.key_algorithm {
         return match key_alg.to_string().parse::<Algorithm>() {
             Ok(alg) => Ok(vec![alg]),

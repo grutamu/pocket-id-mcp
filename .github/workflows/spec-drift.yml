@@ -12,19 +12,18 @@ permissions:
 
 jobs:
   diff:
-    name: Diff upstream swagger against vendored copy
+    name: Diff upstream OpenAPI spec against vendored copy
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Download upstream spec
-        run: curl -fsSL --retry 3 -o /tmp/upstream-swagger.yaml https://pocket-id.org/swagger.yaml
+        run: curl -fsSL --retry 3 -o /tmp/upstream-openapi.json https://pocket-id.org/openapi.json
 
       - name: Compare operation sets
         id: compare
         run: |
-          pip install --quiet pyyaml
-          python3 .github/scripts/spec_drift.py spec/swagger.yaml /tmp/upstream-swagger.yaml > /tmp/drift-report.md
+          python3 .github/scripts/spec_drift.py spec/openapi.json /tmp/upstream-openapi.json > /tmp/drift-report.md
           if [ -s /tmp/drift-report.md ]; then
             echo "drift=true" >> "$GITHUB_OUTPUT"
             cat /tmp/drift-report.md

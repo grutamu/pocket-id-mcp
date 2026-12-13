@@ -13,7 +13,7 @@ async fn create_user(w: &mut LiveWorld, args: Value) {
     let username = str_of(&args, "username").to_string();
     let created = w.mcp().call_json("create_user", args).await;
     let id = str_of(&created, "id").to_string();
-    w.cleanup.push(format!("/api/users/{id}"));
+    w.cleanup.push(format!("/api/admin/users/{id}"));
     w.user_id = Some(id);
     w.user_name = Some(username);
 }
@@ -53,7 +53,7 @@ async fn that_user_is_me(w: &mut LiveWorld) {
 async fn no_user_named(w: &mut LiveWorld, username: String) {
     let listed = w
         .env
-        .get_ok(&format!("/api/users?search={}", w.expand(&username)))
+        .get_ok(&format!("/api/admin/users?search={}", w.expand(&username)))
         .await;
     assert_eq!(listed["data"], json!([]), "unexpected users: {listed}");
 }
@@ -99,7 +99,10 @@ async fn restore_my_first_name(w: &mut LiveWorld) {
 
 #[then("Pocket ID's record of that user has its original first name")]
 async fn my_first_name_restored(w: &mut LiveWorld) {
-    let record = w.env.get_ok(&format!("/api/users/{}", w.user_id())).await;
+    let record = w
+        .env
+        .get_ok(&format!("/api/admin/users/{}", w.user_id()))
+        .await;
     let original = &w.me_before.as_ref().unwrap()["firstName"];
     assert_eq!(&record["firstName"], original);
 }
@@ -120,7 +123,7 @@ async fn put_user_in_group(w: &mut LiveWorld) {
 async fn group_among_users_groups(w: &mut LiveWorld) {
     let groups = w
         .env
-        .get_ok(&format!("/api/users/{}/groups", w.user_id()))
+        .get_ok(&format!("/api/admin/users/{}/groups", w.user_id()))
         .await;
     assert!(
         has_id(&groups, w.group_id()),
@@ -145,7 +148,7 @@ async fn tool_lists_users_groups(w: &mut LiveWorld) {
 async fn user_among_members(w: &mut LiveWorld) {
     let group = w
         .env
-        .get_ok(&format!("/api/user-groups/{}", w.group_id()))
+        .get_ok(&format!("/api/admin/user-groups/{}", w.group_id()))
         .await;
     assert!(
         has_id(&group["users"], w.user_id()),
@@ -169,7 +172,10 @@ async fn set_user_claims(w: &mut LiveWorld, step: &Step) {
 
 #[then("Pocket ID's record of that user has custom claims:")]
 async fn user_has_claims(w: &mut LiveWorld, step: &Step) {
-    let stored = w.env.get_ok(&format!("/api/users/{}", w.user_id())).await;
+    let stored = w
+        .env
+        .get_ok(&format!("/api/admin/users/{}", w.user_id()))
+        .await;
     w.assert_claims(&stored, step);
 }
 
@@ -199,7 +205,10 @@ async fn no_passkeys(w: &mut LiveWorld) {
     assert_eq!(passkeys["result"], json!([]), "passkeys: {passkeys}");
     let record = w
         .env
-        .get_ok(&format!("/api/users/{}/webauthn-credentials", w.user_id()))
+        .get_ok(&format!(
+            "/api/admin/users/{}/webauthn-credentials",
+            w.user_id()
+        ))
         .await;
     assert_eq!(record, json!([]));
 }
@@ -336,7 +345,7 @@ async fn create_signup_token(w: &mut LiveWorld, ttl: String, usage_limit: i64) {
         .await;
     let id = str_of(&token, "id").to_string();
     assert_eq!(token["usageLimit"], usage_limit);
-    w.cleanup.push(format!("/api/signup-tokens/{id}"));
+    w.cleanup.push(format!("/api/admin/signup-tokens/{id}"));
     w.signup_token_id = Some(id);
 }
 
@@ -360,7 +369,7 @@ async fn tool_lists_signup_token(w: &mut LiveWorld) {
 
 #[then("Pocket ID lists that signup token")]
 async fn pocket_id_lists_signup_token(w: &mut LiveWorld) {
-    let listed = w.env.get_ok("/api/signup-tokens?limit=100").await;
+    let listed = w.env.get_ok("/api/admin/signup-tokens?limit=100").await;
     assert!(
         has_id(&listed, signup_token_id(w)),
         "signup tokens: {listed}"
@@ -377,7 +386,7 @@ async fn delete_signup_token(w: &mut LiveWorld) {
 
 #[then("Pocket ID no longer lists that signup token")]
 async fn signup_token_gone(w: &mut LiveWorld) {
-    let listed = w.env.get_ok("/api/signup-tokens?limit=100").await;
+    let listed = w.env.get_ok("/api/admin/signup-tokens?limit=100").await;
     assert!(
         !has_id(&listed, signup_token_id(w)),
         "signup tokens: {listed}"
@@ -406,7 +415,8 @@ async fn redeem_once(w: &mut LiveWorld) {
     let token = w.one_time_token.clone().expect("a minted one-time token");
     let redeem = || {
         reqwest::Client::new()
-            .post(w.env.url(&format!("/api/one-time-access-token/{token}")))
+            .post(w.env.url("/api/one-time-access-token"))
+            .json(&json!({"token": token}))
             .send()
     };
     let first = redeem().await.expect("redeem request").status().as_u16();

@@ -18,7 +18,7 @@ async fn create_client(w: &mut LiveWorld, name: &str, public: bool, pkce: bool, 
             "create_oidc_client",
             json!({
                 "name": name,
-                "description": "created by the live suite",
+                "notes": "created by the live suite",
                 "callbackURLs": [callback],
                 "pkceEnabled": pkce,
                 "isPublic": public,
@@ -26,7 +26,7 @@ async fn create_client(w: &mut LiveWorld, name: &str, public: bool, pkce: bool, 
         )
         .await;
     let id = str_of(&created, "id").to_string();
-    w.cleanup.push(format!("/api/oidc/clients/{id}"));
+    w.cleanup.push(format!("/api/admin/clients/{id}"));
     w.client_id = Some(id);
     w.client_name = Some(name.to_string());
 }
@@ -53,31 +53,12 @@ async fn given_public(w: &mut LiveWorld, name: String) {
 async fn pocket_id_has_client(w: &mut LiveWorld, name: String, callback: String) {
     let stored = w
         .env
-        .get_ok(&format!("/api/oidc/clients/{}", w.client_id()))
+        .get_ok(&format!("/api/admin/clients/{}", w.client_id()))
         .await;
     assert_eq!(stored["name"], w.expand(&name));
     assert_eq!(stored["pkceEnabled"], true);
     assert_eq!(stored["isPublic"], false);
     assert_eq!(stored["callbackURLs"], json!([callback]));
-}
-
-#[then("get_oidc_client_metadata for that client reports its name and type")]
-async fn metadata_reports(w: &mut LiveWorld) {
-    let meta = w
-        .mcp()
-        .call_json(
-            "get_oidc_client_metadata",
-            json!({"client_id": w.client_id()}),
-        )
-        .await;
-    let record = w
-        .env
-        .get_ok(&format!("/api/oidc/clients/{}/meta", w.client_id()))
-        .await;
-    assert_eq!(meta["id"], record["id"]);
-    assert_eq!(meta["name"], record["name"]);
-    assert_eq!(meta["clientType"], record["clientType"]);
-    assert_eq!(meta["name"], w.client_name.as_deref().unwrap());
 }
 
 #[then("list_my_accessible_clients lists that client")]
@@ -104,7 +85,10 @@ async fn preview_reports_claims(w: &mut LiveWorld) {
         )
         .await;
     let text = preview.to_string();
-    let record = w.env.get_ok(&format!("/api/users/{}", w.user_id())).await;
+    let record = w
+        .env
+        .get_ok(&format!("/api/admin/users/{}", w.user_id()))
+        .await;
     let email = str_of(&record, "email");
     assert!(
         text.contains(w.user_id()) || text.contains(email),
@@ -264,7 +248,7 @@ async fn lift_restriction(w: &mut LiveWorld) {
 async fn group_allowed(w: &mut LiveWorld) {
     let stored = w
         .env
-        .get_ok(&format!("/api/oidc/clients/{}", w.client_id()))
+        .get_ok(&format!("/api/admin/clients/{}", w.client_id()))
         .await;
     assert!(
         has_id(&stored["allowedUserGroups"], w.group_id()),
@@ -277,7 +261,7 @@ async fn group_allowed(w: &mut LiveWorld) {
 async fn no_groups_allowed(w: &mut LiveWorld) {
     let stored = w
         .env
-        .get_ok(&format!("/api/oidc/clients/{}", w.client_id()))
+        .get_ok(&format!("/api/admin/clients/{}", w.client_id()))
         .await;
     assert_eq!(stored["allowedUserGroups"], json!([]));
 }
@@ -296,12 +280,12 @@ async fn allow_group_client(w: &mut LiveWorld) {
 async fn group_lists_client(w: &mut LiveWorld) {
     let stored = w
         .env
-        .get_ok(&format!("/api/user-groups/{}", w.group_id()))
+        .get_ok(&format!("/api/admin/user-groups/{}", w.group_id()))
         .await;
     assert!(
-        has_id(&stored["allowedOidcClients"], w.client_id()),
+        has_id(&stored["allowedClients"], w.client_id()),
         "allowed clients on group: {}",
-        stored["allowedOidcClients"]
+        stored["allowedClients"]
     );
 }
 
@@ -323,7 +307,7 @@ async fn client_logo_served(w: &mut LiveWorld, file: String) {
     let expected = std::fs::read(fixture(&file)).expect("fixture");
     let (status, content_type, bytes) = w
         .env
-        .get_bytes(&format!("/api/oidc/clients/{}/logo", w.client_id()))
+        .get_bytes(&format!("/api/clients/{}/logo", w.client_id()))
         .await;
     assert!(status.is_success(), "GET client logo -> {status}");
     assert!(
@@ -386,7 +370,7 @@ async fn given_api_definition(w: &mut LiveWorld, name: String, resource: String)
         )
         .await;
     let id = str_of(&api, "id").to_string();
-    w.cleanup.push(format!("/api/apis/{id}"));
+    w.cleanup.push(format!("/api/admin/apis/{id}"));
     w.api_id = Some(id);
     w.api_name = Some(name);
 }
@@ -435,7 +419,10 @@ async fn grant_access(w: &mut LiveWorld, key: String) {
 
 #[then(expr = "Pocket ID's record of that API definition has permission {string}")]
 async fn api_has_permission(w: &mut LiveWorld, key: String) {
-    let stored = w.env.get_ok(&format!("/api/apis/{}", w.api_id())).await;
+    let stored = w
+        .env
+        .get_ok(&format!("/api/admin/apis/{}", w.api_id()))
+        .await;
     let perms = stored["permissions"].as_array().expect("permissions array");
     assert!(
         perms
@@ -460,7 +447,7 @@ fn grant_for_api<'v>(grants: &'v serde_json::Value, api_id: &str) -> &'v serde_j
 async fn access_delegates(w: &mut LiveWorld, key: String) {
     let grants = w
         .env
-        .get_ok(&format!("/api/api-access/{}/apis", w.client_id()))
+        .get_ok(&format!("/api/admin/api-access/{}/apis", w.client_id()))
         .await;
     let grant = grant_for_api(&grants, w.api_id());
     assert_eq!(grant["userDelegatedAccess"], json!(true));
@@ -482,7 +469,7 @@ async fn client_access_agrees(w: &mut LiveWorld) {
         .await;
     let grants = w
         .env
-        .get_ok(&format!("/api/api-access/{}/apis", w.client_id()))
+        .get_ok(&format!("/api/admin/api-access/{}/apis", w.client_id()))
         .await;
     let reported_grant = grant_for_api(&reported["result"], w.api_id());
     let grant = grant_for_api(&grants, w.api_id());

@@ -1,12 +1,12 @@
 # pocket-id-mcp
 
-[![CI](https://github.com/vplme/pocket-id-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/vplme/pocket-id-mcp/actions/workflows/ci.yml)
-[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/vplme/pocket-id-mcp/coverage/badge.json)](https://github.com/vplme/pocket-id-mcp/actions/workflows/coverage.yml)
+[![CI](https://github.com/grutamu/pocket-id-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/grutamu/pocket-id-mcp/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/grutamu/pocket-id-mcp/coverage/badge.json)](https://github.com/grutamu/pocket-id-mcp/actions/workflows/coverage.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-An MCP (Model Context Protocol) server for [Pocket ID](https://pocket-id.org) — the self-hosted, passkey-first OIDC identity provider.
+An MCP (Model Context Protocol) server for [Pocket ID](https://pocket-id.org) v3 — the self-hosted, passkey-first OIDC identity provider.
 
-It exposes the complete Pocket ID REST API (113 operations) as **91 curated MCP tools** so AI assistants like Claude can manage your instance conversationally: users, groups, OIDC clients, custom claims, passkeys, branding images, audit logs, API keys, and SCIM provisioning — with safety tiers around destructive operations.
+It exposes the complete Pocket ID v3 REST API (158 operations) as **115 curated MCP tools** so AI assistants like Claude can manage your instance conversationally: users, sessions, groups, OIDC clients, claim mapping policies, custom scopes, custom claims, passkeys, branding assets, audit logs, API keys, and SCIM provisioning — with safety tiers around destructive operations.
 
 - **Single static binary** (Rust, [rmcp](https://github.com/modelcontextprotocol/rust-sdk)), fast startup, tiny footprint
 - **Two transports**: stdio (default) and Streamable HTTP secured with OAuth 2.1
@@ -19,8 +19,8 @@ It exposes the complete Pocket ID REST API (113 operations) as **91 curated MCP 
 Prebuilt binaries for macOS (arm64/x64) and Linux (arm64/x64) are on [GitHub Releases](../../releases). Or:
 
 ```sh
-cargo install --git https://github.com/vplme/pocket-id-mcp   # from source
-docker pull ghcr.io/vplme/pocket-id-mcp:latest               # container
+cargo install --git https://github.com/grutamu/pocket-id-mcp   # from source
+docker pull ghcr.io/grutamu/pocket-id-mcp:latest               # container
 ```
 
 Create an API key in Pocket ID under **Settings → API Keys** (admin account required).
@@ -197,7 +197,7 @@ Docker sidecar next to Pocket ID:
 ```yaml
 services:
   pocket-id-mcp:
-    image: ghcr.io/vplme/pocket-id-mcp:latest
+    image: ghcr.io/grutamu/pocket-id-mcp:latest
     environment:
       POCKET_ID_URL: https://id.example.com
       POCKET_ID_API_KEY: ${POCKET_ID_API_KEY}
@@ -380,14 +380,16 @@ Three workflow prompts encode common multi-step operations (tier-aware — write
 |---|---|
 | `get_current_version` | read |
 | `get_latest_version` | read |
-| `get_sqlite_storage_warning` | read |
+| `get_admin_warnings` | read |
+| `list_features` | read |
 | `health_check` | read |
+| `liveness_check` | read |
 
 </details>
 
 ## API coverage
 
-`spec/swagger.yaml` vendors the upstream API spec (currently Pocket ID v2.14.0). A test fails if any operation is neither mapped to a tool nor listed in `spec/exclusions.toml` with a reason (excluded: browser signup/setup flows, device-login endpoints, OIDC protocol endpoints, one-time token redemption). A weekly GitHub Actions job diffs upstream and opens a tracking issue on drift.
+`spec/openapi.json` vendors the upstream API spec (currently Pocket ID v3.0.0). A test fails if any operation is neither mapped to a tool nor listed in `spec/exclusions.toml` with a reason (excluded: browser signup/setup flows, device-login endpoints, session-only endpoints, OIDC protocol endpoints, one-time token redemption, and PATCH companions to mapped PUT operations). A weekly GitHub Actions job diffs upstream and opens a tracking issue on drift.
 
 ## Development
 
@@ -418,7 +420,7 @@ Data-table cells are typed by the tool's advertised input schema, so a misspelle
 |---|---|
 | `POCKET_ID_LIVE=1` | Opt in (the binary exits early otherwise, so plain `cargo test` stays offline) |
 | `POCKET_ID_LIVE_URL` + `POCKET_ID_LIVE_API_KEY` | Test against an existing instance instead of Docker (admin API key; `@needs-bootstrap` scenarios are skipped) |
-| `POCKET_ID_LIVE_IMAGE` | Container image (default `ghcr.io/pocket-id/pocket-id:v2.14.0`, matching the vendored spec) |
+| `POCKET_ID_LIVE_IMAGE` | Container image (default `ghcr.io/pocket-id/pocket-id:v3.0.0`, matching the vendored spec) |
 | `POCKET_ID_LIVE_PORT` | Host port for the container (default `1431`) |
 
 The suite runs in CI on every pull request (`live` job). `scripts/e2e-oauth.py` additionally exercises the full OAuth 2.1 + PKCE flow in HTTP mode and stays a manual driver (needs `cloudflared`).

@@ -12,7 +12,8 @@ use crate::dto::*;
 use crate::server::{PocketIdServer, err_str};
 use crate::tools::{ApiResultExt, client_seg, seg};
 
-/// Application image slot. Maps to `/api/application-images/<slot>`.
+/// Application asset slot. Maps to `/api/application-assets/<slot>` (public reads)
+/// and `/api/admin/application-assets/<slot>` (admin writes, deletes, and default profile picture).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageType {
@@ -23,25 +24,44 @@ pub enum ImageType {
     Background,
     /// Image embedded in outgoing emails.
     Email,
+    /// Custom title font.
+    Font,
     /// Default profile picture for users without one.
     DefaultProfilePicture,
 }
 
 impl ImageType {
-    fn path(self) -> &'static str {
+    fn slot(self) -> &'static str {
         match self {
             ImageType::Logo => "logo",
             ImageType::Favicon => "favicon",
             ImageType::Background => "background",
             ImageType::Email => "email",
+            ImageType::Font => "font",
             ImageType::DefaultProfilePicture => "default-profile-picture",
         }
+    }
+
+    fn read_path(self) -> String {
+        match self {
+            ImageType::DefaultProfilePicture => {
+                "/api/admin/application-assets/default-profile-picture".to_string()
+            }
+            other => format!("/api/application-assets/{}", other.slot()),
+        }
+    }
+
+    fn admin_path(self) -> String {
+        format!("/api/admin/application-assets/{}", self.slot())
     }
 
     fn supports_delete(self) -> bool {
         matches!(
             self,
-            ImageType::Logo | ImageType::Background | ImageType::DefaultProfilePicture
+            ImageType::Logo
+                | ImageType::Background
+                | ImageType::Font
+                | ImageType::DefaultProfilePicture
         )
     }
 }
@@ -84,11 +104,18 @@ pub struct UpdateImageParams {
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeleteImageParams {
-    /// Which application image to reset. Only logo, background, and
+    /// Which application asset to reset. Only logo, background, font, and
     /// default_profile_picture can be reset upstream.
     pub image_type: ImageType,
     /// Reset the light-mode logo variant when true (the API default when omitted); dark-mode when false. Only valid for image_type=logo.
     pub light: Option<bool>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LogoPresetSearchParams {
+    /// Optional search query to filter logo presets.
+    pub search: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -135,6 +162,10 @@ pub struct AuditLogFilterParams {
     pub client_name: Option<String>,
     /// Filter by network location.
     pub location: Option<AuditLogLocation>,
+    /// Only include events at or after this RFC 3339 timestamp.
+    pub from: Option<String>,
+    /// Only include events at or before this RFC 3339 timestamp.
+    pub to: Option<String>,
     #[serde(flatten)]
     pub list: ListParams,
 }
@@ -156,6 +187,41 @@ impl AuditLogFilterParams {
         if let Some(v) = self.location {
             q.push(("filters[location]".to_string(), v.as_str().to_string()));
         }
+        if let Some(v) = &self.from {
+            q.push(("from".to_string(), v.clone()));
+        }
+        if let Some(v) = &self.to {
+            q.push(("to".to_string(), v.clone()));
+        }
+        q
+    }
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MyAuditLogParams {
+    /// Filter by event type.
+    pub event: Option<String>,
+    /// Only include events at or after this RFC 3339 timestamp.
+    pub from: Option<String>,
+    /// Only include events at or before this RFC 3339 timestamp.
+    pub to: Option<String>,
+    #[serde(flatten)]
+    pub list: ListParams,
+}
+
+impl MyAuditLogParams {
+    fn to_query(&self) -> Vec<(String, String)> {
+        let mut q = self.list.to_query();
+        if let Some(v) = &self.event {
+            q.push(("filters[event]".to_string(), v.clone()));
+        }
+        if let Some(v) = &self.from {
+            q.push(("from".to_string(), v.clone()));
+        }
+        if let Some(v) = &self.to {
+            q.push(("to".to_string(), v.clone()));
+        }
         q
     }
 }
@@ -167,7 +233,20 @@ pub struct CreateApiKeyParams {
     pub name: String,
     /// Expiry timestamp (RFC 3339, e.g. "2027-01-01T00:00:00Z"). Required.
     pub expires_at: String,
+    /// Scopes granted to the API key (non-empty, e.g. ["users:read", "clients:read"]). Required in Pocket ID v3.
+    pub scopes: Vec<String>,
     pub description: Option<String>,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RenewApiKeyParams {
+    /// API key ID.
+    pub key_id: String,
+    /// New expiry timestamp (RFC 3339, e.g. "2027-01-01T00:00:00Z"). Required.
+    pub expires_at: String,
+    /// Optional grace period in hours during which the previous key remains valid.
+    pub grace_period_hours: Option<u64>,
 }
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -207,7 +286,7 @@ pub struct ClientIdOnlyParam {
 #[tool_router(router = admin_read_tools, vis = "pub(crate)")]
 impl PocketIdServer {
     #[tool(
-        description = "Fetch an application branding image (logo, favicon, background, email, default profile picture) as an image for visual inspection. Use light=true for the light-mode logo."
+        description = "Fetch an application branding asset (logo, favicon, background, email, font, default profile picture). Use light=true for the light-mode logo."
     )]
     pub async fn get_application_image(
         &self,
@@ -221,17 +300,25 @@ impl PocketIdServer {
                 ]));
             }
         };
-        match self
-            .client
-            .binary(
-                &format!("/api/application-images/{}", p.image_type.path()),
-                &query,
-            )
-            .await
-        {
+        match self.client.binary(&p.image_type.read_path(), &query).await {
             Ok(bin) => self.binary_result(bin),
             Err(e) => Ok(Self::api_error_result(e)),
         }
+    }
+
+    #[tool(description = "Search built-in logo presets available for OIDC clients.")]
+    pub async fn search_logo_presets(
+        &self,
+        Parameters(p): Parameters<LogoPresetSearchParams>,
+    ) -> Result<Json<Enveloped<Vec<LogoPreset>>>, String> {
+        let query = match &p.search {
+            Some(s) => vec![("search".to_string(), s.clone())],
+            None => vec![],
+        };
+        self.client
+            .json(Method::GET, "/api/admin/logo-presets", &query, NO_BODY)
+            .await
+            .tool_enveloped()
     }
 
     #[tool(description = "Read the public (unauthenticated) application configuration.")]
@@ -253,7 +340,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                "/api/application-configuration/all",
+                "/api/admin/application-configuration",
                 &[],
                 NO_BODY,
             )
@@ -264,7 +351,7 @@ impl PocketIdServer {
     #[tool(description = "List the current user's own audit log entries.")]
     pub async fn list_my_audit_logs(
         &self,
-        Parameters(p): Parameters<ListParams>,
+        Parameters(p): Parameters<MyAuditLogParams>,
     ) -> Result<Json<Paginated<AuditLog>>, String> {
         self.client
             .json(Method::GET, "/api/audit-logs", &p.to_query(), NO_BODY)
@@ -273,14 +360,14 @@ impl PocketIdServer {
     }
 
     #[tool(
-        description = "List all users' audit log entries, with optional filters by user, event type, client name, and location."
+        description = "List all users' audit log entries, with optional filters by user, event type, client name, location, and date range."
     )]
     pub async fn list_all_audit_logs(
         &self,
         Parameters(p): Parameters<AuditLogFilterParams>,
     ) -> Result<Json<Paginated<AuditLog>>, String> {
         self.client
-            .json(Method::GET, "/api/audit-logs/all", &p.to_query(), NO_BODY)
+            .json(Method::GET, "/api/admin/audit-logs", &p.to_query(), NO_BODY)
             .await
             .tool_json()
     }
@@ -290,7 +377,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                "/api/audit-logs/filters/client-names",
+                "/api/admin/audit-logs/filters/client-names",
                 &[],
                 NO_BODY,
             )
@@ -302,7 +389,12 @@ impl PocketIdServer {
     #[tool(description = "List users present in the audit log (for building filters).")]
     pub async fn list_audit_log_users(&self) -> Result<Json<Enveloped<AnyJson>>, String> {
         self.client
-            .json(Method::GET, "/api/audit-logs/filters/users", &[], NO_BODY)
+            .json(
+                Method::GET,
+                "/api/admin/audit-logs/filters/users",
+                &[],
+                NO_BODY,
+            )
             .await
             .map(|v| enveloped(AnyJson(v)))
             .map_err(err_str)
@@ -330,7 +422,7 @@ impl PocketIdServer {
             .json(
                 Method::GET,
                 &format!(
-                    "/api/oidc/clients/{}/scim-service-provider",
+                    "/api/admin/clients/{}/scim-service-provider",
                     client_seg(&p.client_id)
                 ),
                 &[],
@@ -359,22 +451,43 @@ impl PocketIdServer {
     }
 
     #[tool(
-        description = "Check whether Pocket ID warns that its SQLite database sits on a networked filesystem (unsupported and corruption-prone)."
+        description = "Get active administrative warnings for this Pocket ID instance (e.g. SQLite storage or configuration warnings)."
     )]
-    pub async fn get_sqlite_storage_warning(&self) -> Result<Json<Enveloped<AnyJson>>, String> {
+    pub async fn get_admin_warnings(&self) -> Result<Json<AdminWarnings>, String> {
         self.client
-            .json(Method::GET, "/api/storage/sqlite-warning", &[], NO_BODY)
+            .json(Method::GET, "/api/admin/warnings", &[], NO_BODY)
+            .await
+            .tool_json()
+    }
+
+    #[tool(
+        description = "List optional Pocket ID features and whether each is enabled on this instance."
+    )]
+    pub async fn list_features(&self) -> Result<Json<Enveloped<AnyJson>>, String> {
+        self.client
+            .json(Method::GET, "/api/features", &[], NO_BODY)
             .await
             .map(|v| enveloped(AnyJson(v)))
             .map_err(err_str)
     }
 
-    #[tool(description = "Check the instance's health endpoint.")]
+    #[tool(description = "Check the instance's health endpoint (/healthz).")]
     pub async fn health_check(&self) -> Result<String, String> {
         let bin = self.client.binary("/healthz", &[]).await.map_err(err_str)?;
         let body = String::from_utf8_lossy(&bin.bytes).trim().to_string();
         Ok(if body.is_empty() {
             "healthy".to_string()
+        } else {
+            body
+        })
+    }
+
+    #[tool(description = "Check the instance's liveness endpoint (/livez).")]
+    pub async fn liveness_check(&self) -> Result<String, String> {
+        let bin = self.client.binary("/livez", &[]).await.map_err(err_str)?;
+        let body = String::from_utf8_lossy(&bin.bytes).trim().to_string();
+        Ok(if body.is_empty() {
+            "alive".to_string()
         } else {
             body
         })
@@ -388,7 +501,7 @@ impl PocketIdServer {
 #[tool_router(router = admin_write_tools, vis = "pub(crate)")]
 impl PocketIdServer {
     #[tool(
-        description = "Replace an application branding image from a local file_path or an https url (exactly one). Use light=true for the light-mode logo variant."
+        description = "Replace an application branding asset (logo, favicon, background, email, font, default profile picture) from a local file_path or an https url (exactly one). Use light=true for the light-mode logo variant."
     )]
     pub async fn update_application_image(
         &self,
@@ -401,19 +514,14 @@ impl PocketIdServer {
             .await
             .map_err(err_str)?;
         self.client
-            .upload(
-                Method::PUT,
-                &format!("/api/application-images/{}", p.image_type.path()),
-                &query,
-                file,
-            )
+            .upload(Method::PUT, &p.image_type.admin_path(), &query, file)
             .await
-            .map(|_| format!("{:?} image updated", p.image_type))
+            .map(|_| format!("{:?} asset updated", p.image_type))
             .map_err(err_str)
     }
 
     #[tool(
-        description = "Reset an application image to its default. Upstream supports this only for logo (with an optional light flag), background, and default_profile_picture."
+        description = "Reset an application asset to its default. Upstream supports this only for logo (with an optional light flag), background, font, and default_profile_picture."
     )]
     pub async fn delete_application_image(
         &self,
@@ -421,20 +529,15 @@ impl PocketIdServer {
     ) -> Result<String, String> {
         if !p.image_type.supports_delete() {
             return Err(format!(
-                "{:?} cannot be reset via the API; only logo, background, and default_profile_picture support deletion. To change it, upload a replacement with update_application_image.",
+                "{:?} cannot be reset via the API; only logo, background, font, and default_profile_picture support deletion. To change it, upload a replacement with update_application_image.",
                 p.image_type
             ));
         }
         let query = image_query(p.image_type, p.light)?;
         self.client
-            .empty(
-                Method::DELETE,
-                &format!("/api/application-images/{}", p.image_type.path()),
-                &query,
-                NO_BODY,
-            )
+            .empty(Method::DELETE, &p.image_type.admin_path(), &query, NO_BODY)
             .await
-            .map(|_| format!("{:?} image reset to default", p.image_type))
+            .map(|_| format!("{:?} asset reset to default", p.image_type))
             .map_err(err_str)
     }
 
@@ -448,7 +551,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                "/api/application-configuration",
+                "/api/admin/application-configuration",
                 &[],
                 Some(&p.config),
             )
@@ -461,7 +564,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::POST,
-                "/api/application-configuration/sync-ldap",
+                "/api/admin/application-configuration/sync-ldap",
                 &[],
                 NO_BODY,
             )
@@ -475,7 +578,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::POST,
-                "/api/application-configuration/test-email",
+                "/api/admin/application-configuration/test-email",
                 &[],
                 NO_BODY,
             )
@@ -485,7 +588,7 @@ impl PocketIdServer {
     }
 
     #[tool(
-        description = "Create an API key. The key value is shown ONLY ONCE in this response and cannot be retrieved later — store it now."
+        description = "Create an API key. The key value is shown ONLY ONCE in this response and cannot be retrieved later — store it now. Note: Pocket ID requires an interactive session to mint API keys, so this returns 403 under API-key authentication."
     )]
     pub async fn create_api_key(
         &self,
@@ -494,6 +597,7 @@ impl PocketIdServer {
         let mut body = serde_json::json!({
             "name": p.name,
             "expiresAt": p.expires_at,
+            "scopes": p.scopes,
         });
         if let Some(desc) = &p.description {
             body["description"] = serde_json::json!(desc);
@@ -505,18 +609,24 @@ impl PocketIdServer {
     }
 
     #[tool(
-        description = "Renew an API key, extending its expiry. The renewed key value is shown ONLY ONCE in this response."
+        description = "Renew an API key, extending its expiry with an optional grace period. The renewed key value is shown ONLY ONCE in this response. Note: Pocket ID requires an interactive session to renew API keys, so this returns 403 under API-key authentication."
     )]
     pub async fn renew_api_key(
         &self,
-        Parameters(p): Parameters<ApiKeyIdParam>,
+        Parameters(p): Parameters<RenewApiKeyParams>,
     ) -> Result<Json<ApiKeyResponse>, String> {
+        let mut body = serde_json::json!({
+            "expiresAt": p.expires_at,
+        });
+        if let Some(hours) = p.grace_period_hours {
+            body["gracePeriodHours"] = serde_json::json!(hours);
+        }
         self.client
             .json(
                 Method::POST,
                 &format!("/api/api-keys/{}/renew", seg(&p.key_id)),
                 &[],
-                NO_BODY,
+                Some(&body),
             )
             .await
             .tool_json()
@@ -530,13 +640,18 @@ impl PocketIdServer {
         Parameters(p): Parameters<ScimServiceProviderInput>,
     ) -> Result<Json<ScimServiceProvider>, String> {
         self.client
-            .json(Method::POST, "/api/scim/service-provider", &[], Some(&p))
+            .json(
+                Method::POST,
+                "/api/admin/scim/service-provider",
+                &[],
+                Some(&p),
+            )
             .await
             .tool_json()
     }
 
     #[tool(
-        description = "Update a SCIM service provider. This is a full replacement: the server stores exactly what is sent, so always resend the current token — a missing or empty token clears the stored one and breaks provisioning."
+        description = "Update a SCIM service provider. Omitting `token` preserves the stored encrypted token unless `endpoint` changes (in which case Pocket ID requires re-entering the token); pass an empty string to clear it."
     )]
     pub async fn update_scim_service_provider(
         &self,
@@ -545,7 +660,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/scim/service-provider/{}", seg(&p.provider_id)),
+                &format!("/api/admin/scim/service-provider/{}", seg(&p.provider_id)),
                 &[],
                 Some(&p.provider),
             )
@@ -563,7 +678,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::DELETE,
-                &format!("/api/scim/service-provider/{}", seg(&p.provider_id)),
+                &format!("/api/admin/scim/service-provider/{}", seg(&p.provider_id)),
                 &[],
                 NO_BODY,
             )
@@ -580,7 +695,10 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::POST,
-                &format!("/api/scim/service-provider/{}/sync", seg(&p.provider_id)),
+                &format!(
+                    "/api/admin/scim/service-provider/{}/sync",
+                    seg(&p.provider_id)
+                ),
                 &[],
                 NO_BODY,
             )

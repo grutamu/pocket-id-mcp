@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
-"""Diff the operation sets of two swagger specs.
+"""Diff the operation sets of two OpenAPI JSON specs.
 
-Usage: spec_drift.py <vendored.yaml> <upstream.yaml>
+Usage: spec_drift.py <vendored.json> <upstream.json>
 
 Prints a markdown drift report to stdout; prints nothing when the operation
 sets (path + method + parameter names) are identical.
 """
 
+import json
 import sys
-
-import yaml
 
 METHODS = {"get", "post", "put", "delete", "patch"}
 
 
 def operations(path):
     with open(path) as f:
-        spec = yaml.safe_load(f)
+        spec = json.load(f)
     ops = {}
     for p, item in (spec.get("paths") or {}).items():
         for method, op in (item or {}).items():
@@ -42,7 +41,7 @@ def main():
     if not (added or removed or changed):
         return
 
-    print("Upstream `swagger.yaml` at pocket-id.org no longer matches the vendored copy in `spec/swagger.yaml`.")
+    print("Upstream `openapi.json` at pocket-id.org no longer matches the vendored copy in `spec/openapi.json`.")
     print()
     if added:
         print("### Added upstream (not in vendored spec)")
@@ -62,7 +61,7 @@ def main():
             print(f"  - upstream: {', '.join(upstream[(m, p)]) or '(none)'}")
         print()
     print(
-        "To reconcile: update `spec/swagger.yaml`, adjust the tool catalog or "
+        "To reconcile: update `spec/openapi.json`, adjust the tool catalog or "
         "`spec/exclusions.toml`, and let the coverage test enforce completeness."
     )
 

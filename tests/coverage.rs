@@ -1,26 +1,24 @@
-//! Spec coverage accounting: every operation in the vendored swagger spec must
+//! Spec coverage accounting: every operation in the vendored OpenAPI spec must
 //! be mapped to a tool in the catalog or excluded with a documented reason.
 
 use std::collections::BTreeSet;
 
 use pocket_id_mcp::tools::CATALOG;
 
-fn swagger_operations() -> BTreeSet<(String, String)> {
-    let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/spec/swagger.yaml"))
+fn openapi_operations() -> BTreeSet<(String, String)> {
+    let raw = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/spec/openapi.json"))
         .expect("vendored spec readable");
-    let spec: serde_yaml::Value = serde_yaml::from_str(&raw).expect("vendored spec parses");
+    let spec: serde_json::Value = serde_json::from_str(&raw).expect("vendored spec parses");
     let paths = spec
         .get("paths")
-        .and_then(|p| p.as_mapping())
+        .and_then(|p| p.as_object())
         .expect("spec has paths");
     let mut ops = BTreeSet::new();
     for (path, item) in paths {
-        let path = path.as_str().expect("path is a string");
-        let item = item.as_mapping().expect("path item is a mapping");
-        for (method, _) in item {
-            let method = method.as_str().unwrap_or_default();
-            if matches!(method, "get" | "post" | "put" | "delete" | "patch") {
-                ops.insert((method.to_uppercase(), path.to_string()));
+        let item = item.as_object().expect("path item is an object");
+        for method in item.keys() {
+            if matches!(method.as_str(), "get" | "post" | "put" | "delete" | "patch") {
+                ops.insert((method.to_uppercase(), path.clone()));
             }
         }
     }
@@ -49,7 +47,7 @@ fn exclusions() -> Vec<Exclusion> {
 
 #[test]
 fn every_operation_is_mapped_or_excluded() {
-    let spec_ops = swagger_operations();
+    let spec_ops = openapi_operations();
     let mapped: BTreeSet<(String, String)> = CATALOG
         .iter()
         .flat_map(|t| t.operations.iter())
@@ -66,7 +64,7 @@ fn every_operation_is_mapped_or_excluded() {
         .collect();
     assert!(
         unmapped.is_empty(),
-        "operations in spec/swagger.yaml neither mapped to a tool nor excluded:\n{}",
+        "operations in spec/openapi.json neither mapped to a tool nor excluded:\n{}",
         unmapped
             .iter()
             .map(|(m, p)| format!("  {m} {p}"))
@@ -77,7 +75,7 @@ fn every_operation_is_mapped_or_excluded() {
 
 #[test]
 fn no_stale_mappings_or_exclusions() {
-    let spec_ops = swagger_operations();
+    let spec_ops = openapi_operations();
     let stale_mapped: Vec<String> = CATALOG
         .iter()
         .flat_map(|t| t.operations.iter().map(move |(m, p)| (t.name, m, p)))

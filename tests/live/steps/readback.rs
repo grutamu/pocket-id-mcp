@@ -47,10 +47,10 @@ impl Subject {
     /// Pocket ID collection path (REST).
     pub fn collection(self) -> &'static str {
         match self {
-            Subject::Client => "/api/oidc/clients",
-            Subject::User => "/api/users",
-            Subject::Group => "/api/user-groups",
-            Subject::ApiDefinition => "/api/apis",
+            Subject::Client => "/api/admin/clients",
+            Subject::User => "/api/admin/users",
+            Subject::Group => "/api/admin/user-groups",
+            Subject::ApiDefinition => "/api/admin/apis",
         }
     }
 

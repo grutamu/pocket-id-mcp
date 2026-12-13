@@ -16,7 +16,7 @@ async fn create_group(w: &mut LiveWorld, name: &str, friendly_name: &str) {
         )
         .await;
     let id = str_of(&group, "id").to_string();
-    w.cleanup.push(format!("/api/user-groups/{id}"));
+    w.cleanup.push(format!("/api/admin/user-groups/{id}"));
     w.group_id = Some(id);
     w.group_name = Some(name.to_string());
 }
@@ -69,7 +69,7 @@ async fn clear_members(w: &mut LiveWorld) {
 async fn no_members(w: &mut LiveWorld) {
     let stored = w
         .env
-        .get_ok(&format!("/api/user-groups/{}", w.group_id()))
+        .get_ok(&format!("/api/admin/user-groups/{}", w.group_id()))
         .await;
     assert_eq!(stored["users"], json!([]), "members: {}", stored["users"]);
     assert!(!has_id(&stored["users"], w.user_id()));
@@ -92,7 +92,7 @@ async fn set_group_claims(w: &mut LiveWorld, step: &Step) {
 async fn group_has_claims(w: &mut LiveWorld, step: &Step) {
     let stored = w
         .env
-        .get_ok(&format!("/api/user-groups/{}", w.group_id()))
+        .get_ok(&format!("/api/admin/user-groups/{}", w.group_id()))
         .await;
     w.assert_claims(&stored, step);
 }

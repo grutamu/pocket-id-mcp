@@ -208,3 +208,34 @@ async fn none_mode_keeps_dns_rebinding_protection() {
         resp.status()
     );
 }
+
+#[tokio::test]
+async fn oversized_body_rejected_with_413() {
+    let big = vec![b'a'; pocket_id_mcp::http::MAX_HTTP_BODY_BYTES + 1];
+
+    // With Content-Length: rejected immediately at the limit layer with 413.
+    let req = Request::post("/mcp")
+        .header(header::HOST, "localhost")
+        .header(header::AUTHORIZATION, format!("Bearer {SECRET}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "application/json, text/event-stream")
+        .header(header::CONTENT_LENGTH, big.len())
+        .body(Body::from(big.clone()))
+        .unwrap();
+    let resp = make_router("token").oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    // Without Content-Length (chunked): still capped by RequestBodyLimitLayer.
+    let req = Request::post("/mcp")
+        .header(header::HOST, "localhost")
+        .header(header::AUTHORIZATION, format!("Bearer {SECRET}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCEPT, "application/json, text/event-stream")
+        .body(Body::from(big))
+        .unwrap();
+    let resp = make_router("token").oneshot(req).await.unwrap();
+    assert!(
+        !resp.status().is_success(),
+        "oversized chunked body accepted"
+    );
+}

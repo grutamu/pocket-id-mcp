@@ -13,7 +13,6 @@ Feature: OIDC client tools
     And Pocket ID lists that client when searching for "{unique}"
     And "get_oidc_client" for that client agrees with Pocket ID
     And "list_oidc_clients" lists that client
-    And get_oidc_client_metadata for that client reports its name and type
     And list_my_accessible_clients lists that client
 
   Scenario: Updating a client persists every field

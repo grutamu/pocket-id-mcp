@@ -206,6 +206,10 @@ fn self_service_tools_not_registered_in_oauth_mode() {
     let self_service = [
         "get_current_user",
         "update_current_user",
+        "get_current_user_preferences",
+        "update_current_user_preferences",
+        "get_current_user_email_change",
+        "cancel_current_user_email_change",
         "update_current_user_profile_picture",
         "reset_current_user_profile_picture",
         "send_current_user_email_verification",

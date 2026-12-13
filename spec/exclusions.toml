@@ -1,4 +1,4 @@
-# Swagger operations intentionally NOT exposed as MCP tools.
+# OpenAPI operations intentionally NOT exposed as MCP tools.
 # Every entry needs a reason; the coverage test (tests/coverage.rs) fails on
 # any operation that is neither mapped in the tool catalog nor listed here.
 
@@ -14,13 +14,33 @@ reason = "OIDC protocol endpoint consumed by relying parties, not an admin opera
 
 [[exclusion]]
 method = "GET"
+path = "/.well-known/oauth-authorization-server"
+reason = "RFC 8414 OAuth protocol endpoint consumed by relying parties, not an admin operation"
+
+[[exclusion]]
+method = "GET"
+path = "/.well-known/oauth-protected-resource/api/admin/mcp"
+reason = "RFC 9728 OAuth protected resource metadata for Pocket ID's built-in MCP endpoint, not an admin operation"
+
+[[exclusion]]
+method = "GET"
 path = "/api/oidc/userinfo"
 reason = "OIDC protocol endpoint requiring an end-user access token, not usable with the admin API key"
 
 [[exclusion]]
 method = "POST"
+path = "/api/oidc/introspect"
+reason = "RFC 7662 endpoint requiring OAuth client credentials (a client may only introspect its own tokens); never accepts the admin API key, so a tool here could only ever report valid tokens as inactive"
+
+[[exclusion]]
+method = "POST"
 path = "/api/signup"
 reason = "browser signup flow for end users; account creation is covered by create_user and signup tokens"
+
+[[exclusion]]
+method = "GET"
+path = "/api/signup/setup"
+reason = "first-run instance setup status check, companion to the one-time browser setup wizard"
 
 [[exclusion]]
 method = "POST"
@@ -29,7 +49,7 @@ reason = "first-run instance setup wizard, a one-time browser flow"
 
 [[exclusion]]
 method = "POST"
-path = "/api/one-time-access-token/{token}"
+path = "/api/one-time-access-token"
 reason = "token redemption half of the login flow: exchanges a one-time token for a browser session; an assistant should mint (gated) but never consume login tokens"
 
 [[exclusion]]
@@ -53,11 +73,81 @@ path = "/api/device-login/verification/decision"
 reason = "approving/denying device logins is a human security decision made in the browser UI"
 
 [[exclusion]]
-method = "POST"
-path = "/api/oidc/introspect"
-reason = "RFC 7662 endpoint requiring OAuth client credentials (a client may only introspect its own tokens); never accepts the admin API key, so a tool here could only ever report valid tokens as inactive"
+method = "GET"
+path = "/api/sessions"
+reason = "session-only endpoint (account:session scope is restricted to browser sessions); Pocket ID rejects API-key authentication"
 
 [[exclusion]]
-method = "GET"
-path = "/.well-known/oauth-authorization-server"
-reason = "RFC 8414 OAuth protocol endpoint consumed by relying parties, not an admin operation"
+method = "DELETE"
+path = "/api/sessions"
+reason = "session-only endpoint (account:session scope is restricted to browser sessions); Pocket ID rejects API-key authentication"
+
+[[exclusion]]
+method = "DELETE"
+path = "/api/sessions/{id}"
+reason = "session-only endpoint (account:session scope is restricted to browser sessions); Pocket ID rejects API-key authentication"
+
+[[exclusion]]
+method = "POST"
+path = "/api/sessions/current/remember"
+reason = "session-only endpoint (account:session scope is restricted to browser sessions); Pocket ID rejects API-key authentication"
+
+[[exclusion]]
+method = "PUT"
+path = "/api/api-keys/{id}"
+reason = "session-only endpoint (account:api-keys:create scope is restricted to browser sessions); Pocket ID rejects API-key authentication"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/api-keys/{id}"
+reason = "session-only endpoint (account:api-keys:create scope is restricted to browser sessions); Pocket ID rejects API-key authentication"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/admin/apis/{id}"
+reason = "partial-update companion to PUT /api/admin/apis/{id}, already covered by update_api_definition"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/admin/application-configuration"
+reason = "partial-update companion to PUT /api/admin/application-configuration, already covered by update_application_configuration"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/admin/claim-mapping-policies/{id}"
+reason = "partial-update companion to PUT /api/admin/claim-mapping-policies/{id}, already covered by update_claim_mapping_policy"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/admin/clients/{id}"
+reason = "partial-update companion to PUT /api/admin/clients/{id}, already covered by update_oidc_client"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/admin/custom-scopes/{id}"
+reason = "partial-update companion to PUT /api/admin/custom-scopes/{id}, already covered by update_custom_scope"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/admin/scim/service-provider/{id}"
+reason = "partial-update companion to PUT /api/admin/scim/service-provider/{id}, already covered by update_scim_service_provider"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/admin/user-groups/{id}"
+reason = "partial-update companion to PUT /api/admin/user-groups/{id}, already covered by update_group"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/admin/users/{id}"
+reason = "partial-update companion to PUT /api/admin/users/{id}, already covered by update_user"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/users/me"
+reason = "partial-update companion to PUT /api/users/me, already covered by update_current_user"
+
+[[exclusion]]
+method = "PATCH"
+path = "/api/users/me/preferences"
+reason = "partial-update companion to PUT /api/users/me/preferences, already covered by update_current_user_preferences"

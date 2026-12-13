@@ -20,7 +20,11 @@ async fn try_create_api_key(w: &mut LiveWorld, name: String) {
         w.mcp()
             .call_err(
                 "create_api_key",
-                json!({"name": name, "expires_at": "2030-01-01T00:00:00Z"}),
+                json!({
+                    "name": name,
+                    "expires_at": "2030-01-01T00:00:00Z",
+                    "scopes": ["users:read"]
+                }),
             )
             .await,
     );
@@ -72,7 +76,10 @@ async fn try_renew_spare(w: &mut LiveWorld) {
     let id = w.env.spare_api_key.as_ref().unwrap().id.clone();
     w.last_error = Some(
         w.mcp()
-            .call_err("renew_api_key", json!({"key_id": id}))
+            .call_err(
+                "renew_api_key",
+                json!({"key_id": id, "expires_at": "2031-01-01T00:00:00Z"}),
+            )
             .await,
     );
 }
@@ -135,9 +142,9 @@ impl AppImage {
     }
     fn path(self) -> &'static str {
         match self {
-            AppImage::DarkLogo => "/api/application-images/logo?light=false",
-            AppImage::LightLogo => "/api/application-images/logo?light=true",
-            AppImage::Background => "/api/application-images/background",
+            AppImage::DarkLogo => "/api/application-assets/logo?light=false",
+            AppImage::LightLogo => "/api/application-assets/logo?light=true",
+            AppImage::Background => "/api/application-assets/background",
         }
     }
 }
@@ -321,7 +328,7 @@ async fn audit_users(w: &mut LiveWorld) {
     let map = users["result"]
         .as_object()
         .unwrap_or_else(|| panic!("list_audit_log_users: {users}"));
-    let upstream = w.env.get_ok("/api/audit-logs/filters/users").await;
+    let upstream = w.env.get_ok("/api/admin/audit-logs/filters/users").await;
     assert_eq!(Value::Object(map.clone()), upstream);
 }
 

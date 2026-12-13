@@ -1,8 +1,8 @@
 # Vendored Pocket ID API spec
 
-- `swagger.yaml` — downloaded from <https://pocket-id.org/swagger.yaml> on 2026-08-28.
-- Corresponds to Pocket ID **v2.14.0** (latest release at vendoring time, published 2026-08-18).
-- 113 operations across 82 paths (Swagger 2.0).
+- `openapi.json` — downloaded from <https://pocket-id.org/openapi.json> on 2026-12-13.
+- Corresponds to Pocket ID **v3.0.0** (published 2026-12-10).
+- 158 operations across 108 paths (OpenAPI 3.1.0).
 
 This file is the source of truth for API coverage accounting: the coverage test
 (`tests/coverage.rs`) asserts every operation here is either mapped to an MCP tool

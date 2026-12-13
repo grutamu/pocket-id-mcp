@@ -331,7 +331,7 @@ async fn upstream_response_content_never_reaches_the_log() {
     let mock = wiremock::MockServer::start().await;
     wiremock::Mock::given(wiremock::matchers::method("GET"))
         .and(wiremock::matchers::path(
-            "/api/application-configuration/all",
+            "/api/admin/application-configuration",
         ))
         .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!([
             { "key": "ldapBindPassword", "value": "ldap-secret-value" },

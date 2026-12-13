@@ -70,13 +70,13 @@ pub fn tier_for(name: &str) -> Option<Tier> {
     CATALOG.iter().find(|t| t.name == name).map(|t| t.tier)
 }
 
-/// One tool with the swagger operations it covers. This drives the spec
-/// coverage test — every swagger operation must appear here or in
+/// One tool with the OpenAPI operations it covers. This drives the spec
+/// coverage test — every OpenAPI operation must appear here or in
 /// `spec/exclusions.toml`.
 pub struct ToolSpec {
     pub name: &'static str,
     pub tier: Tier,
-    /// (HTTP method, swagger path) pairs this tool covers.
+    /// (HTTP method, OpenAPI path) pairs this tool covers.
     pub operations: &'static [(&'static str, &'static str)],
 }
 
@@ -90,129 +90,158 @@ macro_rules! catalog {
     };
 }
 
-/// The full tool catalog: name, tier, and covered swagger operations.
+/// The full tool catalog: name, tier, and covered OpenAPI operations.
 pub const CATALOG: &[ToolSpec] = catalog! {
     // --- identity: users -------------------------------------------------
-    "list_users" / Read => ["GET" "/api/users"];
-    "get_user" / Read => ["GET" "/api/users/{id}"];
+    "list_users" / Read => ["GET" "/api/admin/users"];
+    "get_user" / Read => ["GET" "/api/admin/users/{id}"];
     "get_current_user" / Read => ["GET" "/api/users/me"];
-    "list_user_groups_of_user" / Read => ["GET" "/api/users/{id}/groups"];
+    "get_current_user_preferences" / Read => ["GET" "/api/users/me/preferences"];
+    "update_current_user_preferences" / Write => ["PUT" "/api/users/me/preferences"];
+    "get_current_user_email_change" / Read => ["GET" "/api/users/me/email-change"];
+    "cancel_current_user_email_change" / Write => ["DELETE" "/api/users/me/email-change"];
+    "list_user_groups_of_user" / Read => ["GET" "/api/admin/users/{id}/groups"];
     "get_user_profile_picture" / Read => ["GET" "/api/users/{id}/profile-picture.png"];
-    "create_user" / Write => ["POST" "/api/users"];
-    "update_user" / Write => ["PUT" "/api/users/{id}"];
+    "create_user" / Write => ["POST" "/api/admin/users"];
+    "update_user" / Write => ["PUT" "/api/admin/users/{id}"];
     "update_current_user" / Write => ["PUT" "/api/users/me"];
-    "delete_user" / Dangerous => ["DELETE" "/api/users/{id}"];
-    "update_user_profile_picture" / Write => ["PUT" "/api/users/{id}/profile-picture"];
-    "reset_user_profile_picture" / Write => ["DELETE" "/api/users/{id}/profile-picture"];
+    "delete_user" / Dangerous => ["DELETE" "/api/admin/users/{id}"];
+    "update_user_profile_picture" / Write => ["PUT" "/api/admin/users/{id}/profile-picture"];
+    "reset_user_profile_picture" / Write => ["DELETE" "/api/admin/users/{id}/profile-picture"];
     "update_current_user_profile_picture" / Write => ["PUT" "/api/users/me/profile-picture"];
     "reset_current_user_profile_picture" / Write => ["DELETE" "/api/users/me/profile-picture"];
     "send_current_user_email_verification" / Write => ["POST" "/api/users/me/send-email-verification"];
     "verify_current_user_email" / Write => ["POST" "/api/users/me/verify-email"];
-    "set_user_groups" / Write => ["PUT" "/api/users/{id}/user-groups"];
+    "set_user_groups" / Write => ["PUT" "/api/admin/users/{id}/user-groups"];
+    // --- identity: sessions ----------------------------------------------
+    "list_user_sessions" / Read => ["GET" "/api/admin/users/{id}/sessions"];
+    "revoke_user_session" / Write => ["DELETE" "/api/admin/users/{id}/sessions/{sessionId}"];
+    "revoke_all_user_sessions" / Write => ["DELETE" "/api/admin/users/{id}/sessions"];
     // --- identity: groups ------------------------------------------------
-    "list_groups" / Read => ["GET" "/api/user-groups"];
-    "get_group" / Read => ["GET" "/api/user-groups/{id}"];
-    "create_group" / Write => ["POST" "/api/user-groups"];
-    "update_group" / Write => ["PUT" "/api/user-groups/{id}"];
-    "delete_group" / Write => ["DELETE" "/api/user-groups/{id}"];
-    "set_group_users" / Write => ["PUT" "/api/user-groups/{id}/users"];
+    "list_groups" / Read => ["GET" "/api/admin/user-groups"];
+    "get_group" / Read => ["GET" "/api/admin/user-groups/{id}"];
+    "create_group" / Write => ["POST" "/api/admin/user-groups"];
+    "update_group" / Write => ["PUT" "/api/admin/user-groups/{id}"];
+    "delete_group" / Write => ["DELETE" "/api/admin/user-groups/{id}"];
+    "set_group_users" / Write => ["PUT" "/api/admin/user-groups/{id}/users"];
     // --- identity: custom claims ----------------------------------------
-    "get_custom_claim_suggestions" / Read => ["GET" "/api/custom-claims/suggestions"];
-    "update_user_custom_claims" / Write => ["PUT" "/api/custom-claims/user/{userId}"];
-    "update_group_custom_claims" / Write => ["PUT" "/api/custom-claims/user-group/{userGroupId}"];
+    "get_custom_claim_suggestions" / Read => ["GET" "/api/admin/custom-claims/suggestions"];
+    "update_user_custom_claims" / Write => ["PUT" "/api/admin/custom-claims/user/{userId}"];
+    "update_group_custom_claims" / Write => ["PUT" "/api/admin/custom-claims/user-group/{userGroupId}"];
     // --- identity: passkeys ----------------------------------------------
-    "list_user_passkeys" / Read => ["GET" "/api/users/{id}/webauthn-credentials"];
-    "delete_user_passkey" / Dangerous => ["DELETE" "/api/users/{id}/webauthn-credentials/{credentialId}"];
+    "list_user_passkeys" / Read => ["GET" "/api/admin/users/{id}/webauthn-credentials"];
+    "delete_user_passkey" / Dangerous => ["DELETE" "/api/admin/users/{id}/webauthn-credentials/{credentialId}"];
     // --- identity: signup and one-time access ----------------------------
-    "list_signup_tokens" / Read => ["GET" "/api/signup-tokens"];
-    "create_signup_token" / Dangerous => ["POST" "/api/signup-tokens"];
-    "delete_signup_token" / Dangerous => ["DELETE" "/api/signup-tokens/{id}"];
-    "create_one_time_access_token" / Dangerous => ["POST" "/api/users/{id}/one-time-access-token"];
-    "send_one_time_access_email" / Dangerous => ["POST" "/api/users/{id}/one-time-access-email"];
+    "list_signup_tokens" / Read => ["GET" "/api/admin/signup-tokens"];
+    "create_signup_token" / Dangerous => ["POST" "/api/admin/signup-tokens"];
+    "delete_signup_token" / Dangerous => ["DELETE" "/api/admin/signup-tokens/{id}"];
+    "create_one_time_access_token" / Dangerous => ["POST" "/api/admin/users/{id}/one-time-access-token"];
+    "send_one_time_access_email" / Dangerous => ["POST" "/api/admin/users/{id}/one-time-access-email"];
     "request_one_time_access_email" / Dangerous => ["POST" "/api/one-time-access-email"];
     // --- oidc: clients ---------------------------------------------------
-    "list_oidc_clients" / Read => ["GET" "/api/oidc/clients"];
-    "get_oidc_client" / Read => ["GET" "/api/oidc/clients/{id}"];
-    "create_oidc_client" / Write => ["POST" "/api/oidc/clients"];
-    "update_oidc_client" / Write => ["PUT" "/api/oidc/clients/{id}"];
-    "delete_oidc_client" / Write => ["DELETE" "/api/oidc/clients/{id}"];
-    "list_oidc_client_secrets" / Read => ["GET" "/api/oidc/clients/{id}/secrets"];
-    "create_oidc_client_secret" / Write => ["POST" "/api/oidc/clients/{id}/secrets"];
-    "delete_oidc_client_secret" / Write => ["DELETE" "/api/oidc/clients/{id}/secrets/{secretId}"];
-    "update_oidc_client_allowed_groups" / Write => ["PUT" "/api/oidc/clients/{id}/allowed-user-groups"];
-    "get_oidc_client_metadata" / Read => ["GET" "/api/oidc/clients/{id}/meta"];
-    "refresh_oidc_client_metadata" / Write => ["POST" "/api/oidc/clients/{id}/refresh"];
-    "preview_oidc_client_for_user" / Read => ["GET" "/api/oidc/clients/{id}/preview/{userId}"];
-    "get_oidc_client_logo" / Read => ["GET" "/api/oidc/clients/{id}/logo"];
-    "update_oidc_client_logo" / Write => ["POST" "/api/oidc/clients/{id}/logo"];
-    "delete_oidc_client_logo" / Write => ["DELETE" "/api/oidc/clients/{id}/logo"];
-    "set_group_allowed_oidc_clients" / Write => ["PUT" "/api/user-groups/{id}/allowed-oidc-clients"];
+    "list_oidc_clients" / Read => ["GET" "/api/admin/clients"];
+    "get_oidc_client" / Read => ["GET" "/api/admin/clients/{id}"];
+    "create_oidc_client" / Write => ["POST" "/api/admin/clients"];
+    "update_oidc_client" / Write => ["PUT" "/api/admin/clients/{id}"];
+    "delete_oidc_client" / Write => ["DELETE" "/api/admin/clients/{id}"];
+    "list_oidc_client_secrets" / Read => ["GET" "/api/admin/clients/{id}/secrets"];
+    "create_oidc_client_secret" / Write => ["POST" "/api/admin/clients/{id}/secrets"];
+    "delete_oidc_client_secret" / Write => ["DELETE" "/api/admin/clients/{id}/secrets/{secretId}"];
+    "update_oidc_client_allowed_groups" / Write => ["PUT" "/api/admin/clients/{id}/allowed-user-groups"];
+    "refresh_oidc_client_metadata" / Write => ["POST" "/api/admin/clients/{id}/refresh"];
+    "preview_oidc_client_for_user" / Read => ["GET" "/api/admin/clients/{id}/preview/{userId}"];
+    "get_oidc_client_logo" / Read => ["GET" "/api/clients/{id}/logo"];
+    "update_oidc_client_logo" / Write => ["POST" "/api/admin/clients/{id}/logo"];
+    "delete_oidc_client_logo" / Write => ["DELETE" "/api/admin/clients/{id}/logo"];
+    "set_group_allowed_oidc_clients" / Write => ["PUT" "/api/admin/user-groups/{id}/allowed-clients"];
     // --- oidc: tokens and grants -----------------------------------------
-    "list_user_authorized_clients" / Read => ["GET" "/api/oidc/users/{id}/authorized-clients"];
-    "list_my_authorized_clients" / Read => ["GET" "/api/oidc/users/me/authorized-clients"];
-    "revoke_my_authorized_client" / Write => ["DELETE" "/api/oidc/users/me/authorized-clients/{clientId}"];
-    "list_my_accessible_clients" / Read => ["GET" "/api/oidc/users/me/clients"];
+    "list_user_authorized_clients" / Read => ["GET" "/api/admin/users/{id}/authorized-clients"];
+    "list_my_authorized_clients" / Read => ["GET" "/api/users/me/authorized-clients"];
+    "revoke_my_authorized_client" / Write => ["DELETE" "/api/users/me/authorized-clients/{clientId}"];
+    "list_my_accessible_clients" / Read => ["GET" "/api/users/me/clients"];
     // --- oidc: API definitions and access --------------------------------
-    "list_client_accessible_apis" / Read => ["GET" "/api/api-access/{clientId}/apis"];
-    "list_client_assignable_apis" / Read => ["GET" "/api/api-access/{clientId}/assignable-apis"];
-    "list_api_definition_clients" / Read => ["GET" "/api/apis/{id}/clients"];
-    "list_api_definition_assignable_clients" / Read => ["GET" "/api/apis/{id}/assignable-clients"];
-    "update_client_api_access" / Write => ["PUT" "/api/apis/{id}/clients/{clientId}"];
-    "revoke_client_api_access" / Write => ["DELETE" "/api/apis/{id}/clients/{clientId}"];
-    "update_api_cimd_access" / Write => ["PUT" "/api/apis/{id}/cimd-access"];
-    "list_api_definitions" / Read => ["GET" "/api/apis"];
-    "get_api_definition" / Read => ["GET" "/api/apis/{id}"];
-    "create_api_definition" / Write => ["POST" "/api/apis"];
-    "update_api_definition" / Write => ["PUT" "/api/apis/{id}"];
-    "delete_api_definition" / Write => ["DELETE" "/api/apis/{id}"];
-    "set_api_definition_permissions" / Write => ["PUT" "/api/apis/{id}/permissions"];
-    // --- admin: application images ---------------------------------------
+    "list_client_accessible_apis" / Read => ["GET" "/api/admin/api-access/{clientId}/apis"];
+    "list_client_assignable_apis" / Read => ["GET" "/api/admin/api-access/{clientId}/assignable-apis"];
+    "list_api_definition_clients" / Read => ["GET" "/api/admin/apis/{id}/clients"];
+    "list_api_definition_assignable_clients" / Read => ["GET" "/api/admin/apis/{id}/assignable-clients"];
+    "update_client_api_access" / Write => ["PUT" "/api/admin/apis/{id}/clients/{clientId}"];
+    "revoke_client_api_access" / Write => ["DELETE" "/api/admin/apis/{id}/clients/{clientId}"];
+    "update_api_cimd_access" / Write => ["PUT" "/api/admin/apis/{id}/cimd-access"];
+    "list_api_definitions" / Read => ["GET" "/api/admin/apis"];
+    "get_api_definition" / Read => ["GET" "/api/admin/apis/{id}"];
+    "create_api_definition" / Write => ["POST" "/api/admin/apis"];
+    "update_api_definition" / Write => ["PUT" "/api/admin/apis/{id}"];
+    "delete_api_definition" / Write => ["DELETE" "/api/admin/apis/{id}"];
+    "set_api_definition_permissions" / Write => ["PUT" "/api/admin/apis/{id}/permissions"];
+    // --- oidc: claim mapping policies & custom scopes --------------------
+    "list_claim_mapping_policies" / Read => ["GET" "/api/admin/claim-mapping-policies"];
+    "get_claim_mapping_policy" / Read => ["GET" "/api/admin/claim-mapping-policies/{id}"];
+    "create_claim_mapping_policy" / Write => ["POST" "/api/admin/claim-mapping-policies"];
+    "update_claim_mapping_policy" / Write => ["PUT" "/api/admin/claim-mapping-policies/{id}"];
+    "delete_claim_mapping_policy" / Write => ["DELETE" "/api/admin/claim-mapping-policies/{id}"];
+    "preview_claim_mapping_policy" / Read => ["POST" "/api/admin/claim-mapping-policies/preview"];
+    "list_claim_mapping_policy_clients" / Read => ["GET" "/api/admin/claim-mapping-policies/{id}/clients"];
+    "list_claim_mapping_policy_assignable_clients" / Read => ["GET" "/api/admin/claim-mapping-policies/{id}/assignable-clients"];
+    "assign_claim_mapping_policy_client" / Write => ["POST" "/api/admin/claim-mapping-policies/{id}/clients/{clientId}"];
+    "detach_claim_mapping_policy_client" / Write => ["DELETE" "/api/admin/claim-mapping-policies/{id}/clients/{clientId}"];
+    "list_custom_scopes" / Read => ["GET" "/api/admin/custom-scopes"];
+    "list_custom_scope_keys" / Read => ["GET" "/api/admin/custom-scopes/keys"];
+    "create_custom_scope" / Write => ["POST" "/api/admin/custom-scopes"];
+    "update_custom_scope" / Write => ["PUT" "/api/admin/custom-scopes/{id}"];
+    "delete_custom_scope" / Write => ["DELETE" "/api/admin/custom-scopes/{id}"];
+    // --- admin: application assets ---------------------------------------
     "get_application_image" / Read => [
-        "GET" "/api/application-images/logo",
-        "GET" "/api/application-images/favicon",
-        "GET" "/api/application-images/background",
-        "GET" "/api/application-images/email",
-        "GET" "/api/application-images/default-profile-picture",
+        "GET" "/api/application-assets/logo",
+        "GET" "/api/application-assets/favicon",
+        "GET" "/api/application-assets/background",
+        "GET" "/api/application-assets/email",
+        "GET" "/api/application-assets/font",
+        "GET" "/api/admin/application-assets/default-profile-picture",
     ];
     "update_application_image" / Write => [
-        "PUT" "/api/application-images/logo",
-        "PUT" "/api/application-images/favicon",
-        "PUT" "/api/application-images/background",
-        "PUT" "/api/application-images/email",
-        "PUT" "/api/application-images/default-profile-picture",
+        "PUT" "/api/admin/application-assets/logo",
+        "PUT" "/api/admin/application-assets/favicon",
+        "PUT" "/api/admin/application-assets/background",
+        "PUT" "/api/admin/application-assets/email",
+        "PUT" "/api/admin/application-assets/font",
+        "PUT" "/api/admin/application-assets/default-profile-picture",
     ];
     "delete_application_image" / Write => [
-        "DELETE" "/api/application-images/logo",
-        "DELETE" "/api/application-images/background",
-        "DELETE" "/api/application-images/default-profile-picture",
+        "DELETE" "/api/admin/application-assets/logo",
+        "DELETE" "/api/admin/application-assets/background",
+        "DELETE" "/api/admin/application-assets/font",
+        "DELETE" "/api/admin/application-assets/default-profile-picture",
     ];
+    "search_logo_presets" / Read => ["GET" "/api/admin/logo-presets"];
     // --- admin: configuration --------------------------------------------
     "get_public_application_configuration" / Read => ["GET" "/api/application-configuration"];
-    "get_all_application_configuration" / Read => ["GET" "/api/application-configuration/all"];
-    "update_application_configuration" / Write => ["PUT" "/api/application-configuration"];
-    "sync_ldap" / Write => ["POST" "/api/application-configuration/sync-ldap"];
-    "send_test_email" / Write => ["POST" "/api/application-configuration/test-email"];
+    "get_all_application_configuration" / Read => ["GET" "/api/admin/application-configuration"];
+    "update_application_configuration" / Write => ["PUT" "/api/admin/application-configuration"];
+    "sync_ldap" / Write => ["POST" "/api/admin/application-configuration/sync-ldap"];
+    "send_test_email" / Write => ["POST" "/api/admin/application-configuration/test-email"];
     // --- admin: audit logs -----------------------------------------------
     "list_my_audit_logs" / Read => ["GET" "/api/audit-logs"];
-    "list_all_audit_logs" / Read => ["GET" "/api/audit-logs/all"];
-    "list_audit_log_client_names" / Read => ["GET" "/api/audit-logs/filters/client-names"];
-    "list_audit_log_users" / Read => ["GET" "/api/audit-logs/filters/users"];
+    "list_all_audit_logs" / Read => ["GET" "/api/admin/audit-logs"];
+    "list_audit_log_client_names" / Read => ["GET" "/api/admin/audit-logs/filters/client-names"];
+    "list_audit_log_users" / Read => ["GET" "/api/admin/audit-logs/filters/users"];
     // --- admin: API keys --------------------------------------------------
     "list_api_keys" / Read => ["GET" "/api/api-keys"];
     "create_api_key" / Write => ["POST" "/api/api-keys"];
     "renew_api_key" / Write => ["POST" "/api/api-keys/{id}/renew"];
     "revoke_api_key" / Dangerous => ["DELETE" "/api/api-keys/{id}"];
     // --- admin: SCIM -------------------------------------------------------
-    "create_scim_service_provider" / Write => ["POST" "/api/scim/service-provider"];
-    "update_scim_service_provider" / Write => ["PUT" "/api/scim/service-provider/{id}"];
-    "delete_scim_service_provider" / Write => ["DELETE" "/api/scim/service-provider/{id}"];
-    "sync_scim_service_provider" / Write => ["POST" "/api/scim/service-provider/{id}/sync"];
-    "get_client_scim_service_provider" / Read => ["GET" "/api/oidc/clients/{id}/scim-service-provider"];
+    "create_scim_service_provider" / Write => ["POST" "/api/admin/scim/service-provider"];
+    "update_scim_service_provider" / Write => ["PUT" "/api/admin/scim/service-provider/{id}"];
+    "delete_scim_service_provider" / Write => ["DELETE" "/api/admin/scim/service-provider/{id}"];
+    "sync_scim_service_provider" / Write => ["POST" "/api/admin/scim/service-provider/{id}/sync"];
+    "get_client_scim_service_provider" / Read => ["GET" "/api/admin/clients/{id}/scim-service-provider"];
     // --- admin: status -----------------------------------------------------
     "get_current_version" / Read => ["GET" "/api/version/current"];
     "get_latest_version" / Read => ["GET" "/api/version/latest"];
-    "get_sqlite_storage_warning" / Read => ["GET" "/api/storage/sqlite-warning"];
+    "get_admin_warnings" / Read => ["GET" "/api/admin/warnings"];
+    "list_features" / Read => ["GET" "/api/features"];
     "health_check" / Read => ["GET" "/healthz"];
+    "liveness_check" / Read => ["GET" "/livez"];
 };
 
 /// Request parameters that may appear in log records.
@@ -248,6 +277,9 @@ const LOGGED_PARAMS: &[(&str, &str)] = &[
     // `secret_id` identifies which client secret was acted on; `secret`
     // (the value itself) stays unlisted.
     ("secret_id", "params.secret_id"),
+    ("session_id", "params.session_id"),
+    ("policy_id", "params.policy_id"),
+    ("scope_id", "params.scope_id"),
     ("user_ids", "params.user_ids"),
     ("user_group_ids", "params.user_group_ids"),
     ("oidc_client_ids", "params.oidc_client_ids"),
@@ -350,18 +382,28 @@ const PATH_SEGMENT: &AsciiSet = &CONTROLS
     .add(b'%');
 
 /// Percent-encode a value used as a URL path segment.
+///
+/// Dot-segments (`.` and `..`) are explicitly encoded so URL normalization
+/// cannot traverse out of the intended resource path.
 pub fn seg(value: &str) -> String {
-    utf8_percent_encode(value, PATH_SEGMENT).to_string()
+    match value {
+        "." => "%2E".to_string(),
+        ".." => "%2E%2E".to_string(),
+        _ => utf8_percent_encode(value, PATH_SEGMENT).to_string(),
+    }
 }
 
 /// Encode an OIDC client ID for use as a path segment.
 ///
 /// CIMD client IDs are full https URLs containing slashes and colons, which
 /// cannot travel in a single path segment; Pocket ID's API convention encodes
-/// them as `~<base64url>`. Plain client IDs pass through unchanged.
+/// them as `~<base64url>`. Plain client IDs (excluding dot-segments `.` and
+/// `..`) pass through unchanged.
 pub fn client_seg(id: &str) -> String {
     use base64::Engine;
     if !id.is_empty()
+        && id != "."
+        && id != ".."
         && id
             .bytes()
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
@@ -585,12 +627,17 @@ mod tests {
     fn seg_encodes_reserved() {
         assert_eq!(seg("plain-id_1.2"), "plain-id_1.2");
         assert_eq!(seg("a/b c%"), "a%2Fb%20c%25");
+        assert_eq!(seg("."), "%2E");
+        assert_eq!(seg(".."), "%2E%2E");
     }
 
     #[test]
     fn client_seg_encodes_cimd_urls() {
         // Plain client IDs pass through.
         assert_eq!(client_seg("my-client_1.2"), "my-client_1.2");
+        // Dot-segments must not pass through unencoded.
+        assert!(client_seg(".").starts_with('~'));
+        assert!(client_seg("..").starts_with('~'));
         // CIMD URL IDs become ~<base64url>, matching Pocket ID's convention.
         let encoded = client_seg("https://client.example.com/meta.json");
         assert!(encoded.starts_with('~'));

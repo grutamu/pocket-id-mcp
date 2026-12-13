@@ -72,7 +72,7 @@ pub struct OAuthConfig {
 }
 
 /// How the HTTP transport authenticates callers.
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub enum HttpAuthMode {
     /// OAuth 2.1 protected resource (the default).
     OAuth(OAuthConfig),
@@ -80,6 +80,19 @@ pub enum HttpAuthMode {
     StaticToken { token: String },
     /// No authentication; only permitted on a loopback bind unless overridden.
     None,
+}
+
+impl std::fmt::Debug for HttpAuthMode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HttpAuthMode::OAuth(cfg) => f.debug_tuple("OAuth").field(cfg).finish(),
+            HttpAuthMode::StaticToken { .. } => f
+                .debug_struct("StaticToken")
+                .field("token", &"[REDACTED]")
+                .finish(),
+            HttpAuthMode::None => f.write_str("None"),
+        }
+    }
 }
 
 impl HttpAuthMode {
@@ -170,7 +183,7 @@ fn default_public_url(bind: &str) -> String {
     format!("http://localhost:{port}")
 }
 
-#[derive(Debug, Clone)]
+#[derive(Clone)]
 pub struct Config {
     pub pocket_id_url: String,
     pub api_key: String,
@@ -180,6 +193,19 @@ pub struct Config {
     pub allow_private_upload_urls: bool,
     /// Present exactly when the transport is HTTP.
     pub http: Option<HttpConfig>,
+}
+
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Config")
+            .field("pocket_id_url", &self.pocket_id_url)
+            .field("api_key", &"[REDACTED]")
+            .field("read_only", &self.read_only)
+            .field("allow_dangerous", &self.allow_dangerous)
+            .field("allow_private_upload_urls", &self.allow_private_upload_urls)
+            .field("http", &self.http)
+            .finish()
+    }
 }
 
 impl Config {
@@ -684,5 +710,27 @@ mod tests {
         }
         // The message names the variable, so an operator can act on it.
         assert!(err.to_string().contains("POCKET_ID_MCP_LOG_FORMAT"));
+    }
+
+    #[test]
+    fn debug_redacts_secrets() {
+        let mut vars = http_vars();
+        vars.insert("POCKET_ID_API_KEY".into(), "super-secret-api-key".into());
+        vars.insert("POCKET_ID_MCP_HTTP_AUTH".into(), "token".into());
+        vars.insert(
+            "POCKET_ID_MCP_HTTP_TOKEN".into(),
+            "super-secret-http-token".into(),
+        );
+        let cfg = Config::from_vars(&vars).unwrap();
+        let rendered = format!("{cfg:?}");
+        assert!(
+            !rendered.contains("super-secret-api-key"),
+            "got: {rendered}"
+        );
+        assert!(
+            !rendered.contains("super-secret-http-token"),
+            "got: {rendered}"
+        );
+        assert!(rendered.contains("[REDACTED]"), "got: {rendered}");
     }
 }

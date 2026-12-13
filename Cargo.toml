@@ -1,10 +1,10 @@
 [package]
 name = "pocket-id-mcp"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "MCP server exposing the Pocket ID REST API as tools, with safety tiers and OAuth-secured HTTP mode"
 license = "MIT"
-repository = "https://github.com/vplme/pocket-id-mcp"
+repository = "https://github.com/grutamu/pocket-id-mcp"
 keywords = ["mcp", "pocket-id", "oidc", "identity"]
 categories = ["command-line-utilities", "authentication"]
 rust-version = "1.85"
@@ -28,7 +28,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 schemars = "1"
 axum = "0.8"
-tower-http = { version = "0.6", features = ["trace"] }
+tower-http = { version = "0.6", features = ["trace", "limit"] }
 subtle = "2"
 jsonwebtoken = "9"
 base64 = "0.22"
@@ -46,7 +46,6 @@ tempfile = "3"
 # drives the real binary over stdio.
 rmcp = { version = "3.1.2", features = ["client", "transport-child-process"] }
 wiremock = "0.6"
-serde_yaml = "0.9"
 toml = "0.8"
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"

@@ -347,6 +347,80 @@ async fn expired_token_rejected() {
 }
 
 #[tokio::test]
+async fn future_nbf_token_rejected() {
+    let issuer = MockServer::start().await;
+    mount_issuer(&issuer).await;
+    let config = make_config("https://id.example.com", &issuer.uri(), None);
+    let client = Arc::new(PocketIdClient::new("https://id.example.com", "k".into()));
+    let state = make_state(&config, &client);
+
+    let claims = json!({
+        "iss": issuer.uri(),
+        "aud": RESOURCE,
+        "sub": "user-1",
+        "exp": (now() as i64 + 7200),
+        "nbf": (now() as i64 + 3600),
+        "iat": now(),
+    });
+    let mut header = Header::new(Algorithm::RS256);
+    header.kid = Some(KID.to_string());
+    let token = encode(
+        &header,
+        &claims,
+        &EncodingKey::from_rsa_pem(test_key().pem.as_bytes()).unwrap(),
+    )
+    .unwrap();
+
+    let err = authenticator(&state).validate(&token).await.unwrap_err();
+    match err {
+        AuthError::Unauthorized(reason) => {
+            assert!(reason.contains("not yet valid"), "got: {reason}")
+        }
+        other => panic!("expected Unauthorized, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn encryption_jwk_rejected_for_signature_verification() {
+    let server = MockServer::start().await;
+    let issuer = server.uri();
+    Mock::given(method("GET"))
+        .and(path("/.well-known/openid-configuration"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "issuer": issuer,
+            "jwks_uri": format!("{issuer}/jwks.json"),
+        })))
+        .mount(&server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/jwks.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "keys": [{
+                "kty": "RSA",
+                "kid": KID,
+                "use": "enc",
+                "n": test_key().n_b64,
+                "e": "AQAB",
+            }]
+        })))
+        .mount(&server)
+        .await;
+
+    let config = make_config("https://id.example.com", &issuer, None);
+    let client = Arc::new(PocketIdClient::new("https://id.example.com", "k".into()));
+    let state = make_state(&config, &client);
+
+    let token = mint_token(&issuer, RESOURCE, None, 3600);
+    let err = authenticator(&state).validate(&token).await.unwrap_err();
+    match err {
+        AuthError::Unauthorized(reason) => {
+            assert!(reason.contains("encryption key"), "got: {reason}")
+        }
+        other => panic!("expected Unauthorized, got {other:?}"),
+    }
+}
+
+#[tokio::test]
 async fn group_admission_enforced() {
     let issuer = MockServer::start().await;
     mount_issuer(&issuer).await;

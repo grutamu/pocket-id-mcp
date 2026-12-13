@@ -119,6 +119,15 @@ pub struct DeletePasskeyParams {
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct RevokeUserSessionParams {
+    /// ID of the user owning the session.
+    pub user_id: String,
+    /// ID of the session to revoke.
+    pub session_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct CreateSignupTokenParams {
     /// Token lifetime as a Go duration string, e.g. "1h", "24h", "168h"
     /// (= 7 days). Only ns/us/ms/s/m/h units are accepted — "7d" is rejected.
@@ -127,6 +136,8 @@ pub struct CreateSignupTokenParams {
     pub usage_limit: i64,
     /// Groups new users are added to on signup.
     pub user_group_ids: Option<Vec<String>>,
+    /// Optional email address to send the signup link to directly.
+    pub email: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -134,6 +145,15 @@ pub struct CreateSignupTokenParams {
 pub struct SignupTokenIdParam {
     /// Signup token ID.
     pub token_id: String,
+}
+
+#[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OneTimeAccessTokenParams {
+    /// ID of the user to mint a login token for.
+    pub user_id: String,
+    /// Optional token lifetime as a Go duration string, e.g. "15m", "1h", "24h".
+    pub ttl: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, schemars::JsonSchema)]
@@ -174,7 +194,7 @@ impl PocketIdServer {
         Parameters(p): Parameters<SearchListParams>,
     ) -> Result<Json<Paginated<User>>, String> {
         self.client
-            .json(Method::GET, "/api/users", &p.to_query(), NO_BODY)
+            .json(Method::GET, "/api/admin/users", &p.to_query(), NO_BODY)
             .await
             .tool_json()
     }
@@ -187,7 +207,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/users/{}", seg(&p.user_id)),
+                &format!("/api/admin/users/{}", seg(&p.user_id)),
                 &[],
                 NO_BODY,
             )
@@ -203,6 +223,24 @@ impl PocketIdServer {
             .tool_json()
     }
 
+    #[tool(
+        description = "Get the preferences of the current user (the account behind the API key)."
+    )]
+    pub async fn get_current_user_preferences(&self) -> Result<Json<UserPreferences>, String> {
+        self.client
+            .json(Method::GET, "/api/users/me/preferences", &[], NO_BODY)
+            .await
+            .tool_json()
+    }
+
+    #[tool(description = "Get any pending email-change request for the current user.")]
+    pub async fn get_current_user_email_change(&self) -> Result<Json<EmailChangeStatus>, String> {
+        self.client
+            .json(Method::GET, "/api/users/me/email-change", &[], NO_BODY)
+            .await
+            .tool_json()
+    }
+
     #[tool(description = "List the groups a user is a member of.")]
     pub async fn list_user_groups_of_user(
         &self,
@@ -211,7 +249,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/users/{}/groups", seg(&p.user_id)),
+                &format!("/api/admin/users/{}/groups", seg(&p.user_id)),
                 &[],
                 NO_BODY,
             )
@@ -239,13 +277,34 @@ impl PocketIdServer {
         }
     }
 
+    #[tool(description = "List active sign-in sessions and devices for a user.")]
+    pub async fn list_user_sessions(
+        &self,
+        Parameters(p): Parameters<UserIdParam>,
+    ) -> Result<Json<Enveloped<Vec<UserSession>>>, String> {
+        self.client
+            .json(
+                Method::GET,
+                &format!("/api/admin/users/{}/sessions", seg(&p.user_id)),
+                &[],
+                NO_BODY,
+            )
+            .await
+            .tool_enveloped()
+    }
+
     #[tool(description = "List user groups, with optional search, pagination, and sorting.")]
     pub async fn list_groups(
         &self,
         Parameters(p): Parameters<SearchListParams>,
     ) -> Result<Json<Paginated<UserGroupMinimal>>, String> {
         self.client
-            .json(Method::GET, "/api/user-groups", &p.to_query(), NO_BODY)
+            .json(
+                Method::GET,
+                "/api/admin/user-groups",
+                &p.to_query(),
+                NO_BODY,
+            )
             .await
             .tool_json()
     }
@@ -258,7 +317,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/user-groups/{}", seg(&p.group_id)),
+                &format!("/api/admin/user-groups/{}", seg(&p.group_id)),
                 &[],
                 NO_BODY,
             )
@@ -269,7 +328,12 @@ impl PocketIdServer {
     #[tool(description = "Get suggested custom-claim keys already in use on this instance.")]
     pub async fn get_custom_claim_suggestions(&self) -> Result<Json<Enveloped<AnyJson>>, String> {
         self.client
-            .json(Method::GET, "/api/custom-claims/suggestions", &[], NO_BODY)
+            .json(
+                Method::GET,
+                "/api/admin/custom-claims/suggestions",
+                &[],
+                NO_BODY,
+            )
             .await
             .map(|v| enveloped(AnyJson(v)))
             .map_err(err_str)
@@ -285,7 +349,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::GET,
-                &format!("/api/users/{}/webauthn-credentials", seg(&p.user_id)),
+                &format!("/api/admin/users/{}/webauthn-credentials", seg(&p.user_id)),
                 &[],
                 NO_BODY,
             )
@@ -299,7 +363,12 @@ impl PocketIdServer {
         Parameters(p): Parameters<ListParams>,
     ) -> Result<Json<Paginated<SignupToken>>, String> {
         self.client
-            .json(Method::GET, "/api/signup-tokens", &p.to_query(), NO_BODY)
+            .json(
+                Method::GET,
+                "/api/admin/signup-tokens",
+                &p.to_query(),
+                NO_BODY,
+            )
             .await
             .tool_json()
     }
@@ -317,7 +386,7 @@ impl PocketIdServer {
         Parameters(p): Parameters<UserInput>,
     ) -> Result<Json<User>, String> {
         self.client
-            .json(Method::POST, "/api/users", &[], Some(&p))
+            .json(Method::POST, "/api/admin/users", &[], Some(&p))
             .await
             .tool_json()
     }
@@ -332,7 +401,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/users/{}", seg(&p.user_id)),
+                &format!("/api/admin/users/{}", seg(&p.user_id)),
                 &[],
                 Some(&p.user),
             )
@@ -352,6 +421,28 @@ impl PocketIdServer {
     }
 
     #[tool(
+        description = "Update the current user's preferences (sign-in notifications, pinned apps, email settings)."
+    )]
+    pub async fn update_current_user_preferences(
+        &self,
+        Parameters(p): Parameters<UserPreferencesInput>,
+    ) -> Result<Json<UserPreferences>, String> {
+        self.client
+            .json(Method::PUT, "/api/users/me/preferences", &[], Some(&p))
+            .await
+            .tool_json()
+    }
+
+    #[tool(description = "Cancel a pending email-change request for the current user.")]
+    pub async fn cancel_current_user_email_change(&self) -> Result<String, String> {
+        self.client
+            .empty(Method::DELETE, "/api/users/me/email-change", &[], NO_BODY)
+            .await
+            .map(|_| "pending email change cancelled".to_string())
+            .map_err(err_str)
+    }
+
+    #[tool(
         description = "Replace a user's profile picture from a local file_path or an https url (exactly one)."
     )]
     pub async fn update_user_profile_picture(
@@ -366,7 +457,7 @@ impl PocketIdServer {
         self.client
             .upload(
                 Method::PUT,
-                &format!("/api/users/{}/profile-picture", seg(&p.user_id)),
+                &format!("/api/admin/users/{}/profile-picture", seg(&p.user_id)),
                 &[],
                 file,
             )
@@ -383,7 +474,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::DELETE,
-                &format!("/api/users/{}/profile-picture", seg(&p.user_id)),
+                &format!("/api/admin/users/{}/profile-picture", seg(&p.user_id)),
                 &[],
                 NO_BODY,
             )
@@ -464,12 +555,50 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/users/{}/user-groups", seg(&p.user_id)),
+                &format!("/api/admin/users/{}/user-groups", seg(&p.user_id)),
                 &[],
                 Some(&serde_json::json!({ "userGroupIds": p.user_group_ids })),
             )
             .await
             .tool_json()
+    }
+
+    #[tool(description = "Revoke a single active session for a user (signs out that device).")]
+    pub async fn revoke_user_session(
+        &self,
+        Parameters(p): Parameters<RevokeUserSessionParams>,
+    ) -> Result<String, String> {
+        self.client
+            .empty(
+                Method::DELETE,
+                &format!(
+                    "/api/admin/users/{}/sessions/{}",
+                    seg(&p.user_id),
+                    seg(&p.session_id)
+                ),
+                &[],
+                NO_BODY,
+            )
+            .await
+            .map(|_| format!("session {} revoked for user {}", p.session_id, p.user_id))
+            .map_err(err_str)
+    }
+
+    #[tool(description = "Revoke all active sessions for a user (sign out everywhere).")]
+    pub async fn revoke_all_user_sessions(
+        &self,
+        Parameters(p): Parameters<UserIdParam>,
+    ) -> Result<String, String> {
+        self.client
+            .empty(
+                Method::DELETE,
+                &format!("/api/admin/users/{}/sessions", seg(&p.user_id)),
+                &[],
+                NO_BODY,
+            )
+            .await
+            .map(|_| format!("all sessions revoked for user {}", p.user_id))
+            .map_err(err_str)
     }
 
     #[tool(description = "Create a user group.")]
@@ -478,12 +607,12 @@ impl PocketIdServer {
         Parameters(p): Parameters<UserGroupInput>,
     ) -> Result<Json<UserGroup>, String> {
         self.client
-            .json(Method::POST, "/api/user-groups", &[], Some(&p))
+            .json(Method::POST, "/api/admin/user-groups", &[], Some(&p))
             .await
             .tool_json()
     }
 
-    #[tool(description = "Update a user group's name and friendly name.")]
+    #[tool(description = "Update a user group's name, friendly name, and optional notes.")]
     pub async fn update_group(
         &self,
         Parameters(p): Parameters<UpdateGroupParams>,
@@ -491,7 +620,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/user-groups/{}", seg(&p.group_id)),
+                &format!("/api/admin/user-groups/{}", seg(&p.group_id)),
                 &[],
                 Some(&p.group),
             )
@@ -507,7 +636,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::DELETE,
-                &format!("/api/user-groups/{}", seg(&p.group_id)),
+                &format!("/api/admin/user-groups/{}", seg(&p.group_id)),
                 &[],
                 NO_BODY,
             )
@@ -526,7 +655,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/user-groups/{}/users", seg(&p.group_id)),
+                &format!("/api/admin/user-groups/{}/users", seg(&p.group_id)),
                 &[],
                 Some(&serde_json::json!({ "userIds": p.user_ids })),
             )
@@ -544,7 +673,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/custom-claims/user/{}", seg(&p.user_id)),
+                &format!("/api/admin/custom-claims/user/{}", seg(&p.user_id)),
                 &[],
                 Some(&p.claims),
             )
@@ -562,7 +691,7 @@ impl PocketIdServer {
         self.client
             .json(
                 Method::PUT,
-                &format!("/api/custom-claims/user-group/{}", seg(&p.group_id)),
+                &format!("/api/admin/custom-claims/user-group/{}", seg(&p.group_id)),
                 &[],
                 Some(&p.claims),
             )
@@ -585,7 +714,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::DELETE,
-                &format!("/api/users/{}", seg(&p.user_id)),
+                &format!("/api/admin/users/{}", seg(&p.user_id)),
                 &[],
                 NO_BODY,
             )
@@ -605,7 +734,7 @@ impl PocketIdServer {
             .empty(
                 Method::DELETE,
                 &format!(
-                    "/api/users/{}/webauthn-credentials/{}",
+                    "/api/admin/users/{}/webauthn-credentials/{}",
                     seg(&p.user_id),
                     seg(&p.credential_id)
                 ),
@@ -631,8 +760,11 @@ impl PocketIdServer {
         if let Some(groups) = &p.user_group_ids {
             body["userGroupIds"] = serde_json::json!(groups);
         }
+        if let Some(email) = &p.email {
+            body["email"] = serde_json::json!(email);
+        }
         self.client
-            .json(Method::POST, "/api/signup-tokens", &[], Some(&body))
+            .json(Method::POST, "/api/admin/signup-tokens", &[], Some(&body))
             .await
             .tool_json()
     }
@@ -645,7 +777,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::DELETE,
-                &format!("/api/signup-tokens/{}", seg(&p.token_id)),
+                &format!("/api/admin/signup-tokens/{}", seg(&p.token_id)),
                 &[],
                 NO_BODY,
             )
@@ -659,14 +791,18 @@ impl PocketIdServer {
     )]
     pub async fn create_one_time_access_token(
         &self,
-        Parameters(p): Parameters<UserIdParam>,
+        Parameters(p): Parameters<OneTimeAccessTokenParams>,
     ) -> Result<Json<Enveloped<AnyJson>>, String> {
+        let body = match &p.ttl {
+            Some(ttl) => serde_json::json!({ "ttl": ttl }),
+            None => serde_json::json!({}),
+        };
         self.client
             .json(
                 Method::POST,
-                &format!("/api/users/{}/one-time-access-token", seg(&p.user_id)),
+                &format!("/api/admin/users/{}/one-time-access-token", seg(&p.user_id)),
                 &[],
-                Some(&serde_json::json!({})),
+                Some(&body),
             )
             .await
             .map(|v| enveloped(AnyJson(v)))
@@ -687,7 +823,7 @@ impl PocketIdServer {
         self.client
             .empty(
                 Method::POST,
-                &format!("/api/users/{}/one-time-access-email", seg(&p.user_id)),
+                &format!("/api/admin/users/{}/one-time-access-email", seg(&p.user_id)),
                 &[],
                 Some(&body),
             )
