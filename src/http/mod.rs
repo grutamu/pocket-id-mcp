@@ -218,12 +218,12 @@ fn allowed_hosts(config: &Config) -> Vec<String> {
         if let Some(host) = http.bind.rsplit_once(':').map(|(h, _)| h.to_string()) {
             hosts.push(host);
         }
-        if let Ok(u) = url::Url::parse(&http.public_url) {
-            if let Some(host) = u.host_str() {
-                hosts.push(host.to_string());
-                if let Some(port) = u.port() {
-                    hosts.push(format!("{host}:{port}"));
-                }
+        if let Ok(u) = url::Url::parse(&http.public_url)
+            && let Some(host) = u.host_str()
+        {
+            hosts.push(host.to_string());
+            if let Some(port) = u.port() {
+                hosts.push(format!("{host}:{port}"));
             }
         }
     }

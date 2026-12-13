@@ -15,7 +15,7 @@ jobs:
     name: Diff upstream OpenAPI spec against vendored copy
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Download upstream spec
         run: curl -fsSL --retry 3 -o /tmp/upstream-openapi.json https://pocket-id.org/openapi.json

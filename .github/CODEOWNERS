@@ -1,0 +1,7 @@
+# Sensitive configuration, build, supply-chain, and policy files.
+/.github/ @grutamu
+/Dockerfile @grutamu
+/Cargo.toml @grutamu
+/Cargo.lock @grutamu
+/spec/exclusions.toml @grutamu
+/AGENTS.md @grutamu

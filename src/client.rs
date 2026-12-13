@@ -393,16 +393,16 @@ impl PocketIdClient {
                 if addrs.is_empty() {
                     return Err(ApiError::Input(format!("{host} resolves to no addresses")));
                 }
-                if !self.allow_private_upload_urls {
-                    if let Some(bad) = addrs.iter().find(|a| !is_public_address(a.ip())) {
-                        return Err(ApiError::Input(format!(
-                            "refusing server-side fetch: {host} resolves to the non-public \
+                if !self.allow_private_upload_urls
+                    && let Some(bad) = addrs.iter().find(|a| !is_public_address(a.ip()))
+                {
+                    return Err(ApiError::Input(format!(
+                        "refusing server-side fetch: {host} resolves to the non-public \
                              address {}; upload from a file_path instead, or set \
                              POCKET_ID_MCP_ALLOW_PRIVATE_UPLOAD_URLS=true if this server \
                              should fetch from internal addresses",
-                            bad.ip()
-                        )));
-                    }
+                        bad.ip()
+                    )));
                 }
                 let mut builder = reqwest::Client::builder()
                     .user_agent(concat!("pocket-id-mcp/", env!("CARGO_PKG_VERSION")))
@@ -441,13 +441,13 @@ impl PocketIdClient {
                         message: "fetching upload source failed".to_string(),
                     });
                 }
-                if let Some(len) = resp.content_length() {
-                    if len > MAX_UPLOAD_BYTES as u64 {
-                        return Err(ApiError::Input(format!(
-                            "upload source exceeds the {} byte size limit",
-                            MAX_UPLOAD_BYTES
-                        )));
-                    }
+                if let Some(len) = resp.content_length()
+                    && len > MAX_UPLOAD_BYTES as u64
+                {
+                    return Err(ApiError::Input(format!(
+                        "upload source exceeds the {} byte size limit",
+                        MAX_UPLOAD_BYTES
+                    )));
                 }
                 let content_type = response_media_type(&resp)
                     .filter(|v| !v.is_empty() && v != "application/octet-stream")

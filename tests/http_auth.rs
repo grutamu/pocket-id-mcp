@@ -36,14 +36,14 @@ fn test_key() -> &'static TestKey {
         use base64::Engine;
         use rsa::pkcs8::EncodePrivateKey;
         use rsa::traits::PublicKeyParts;
-        let key =
-            rsa::RsaPrivateKey::new(&mut rand::thread_rng(), 2048).expect("RSA key generation");
+        let key = rsa::PrivateKey::new(&mut rand::rng(), 2048).expect("RSA key generation");
         TestKey {
             pem: key
                 .to_pkcs8_pem(rsa::pkcs8::LineEnding::LF)
                 .expect("PEM export")
                 .to_string(),
-            n_b64: base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(key.n().to_bytes_be()),
+            n_b64: base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .encode(key.n().to_be_bytes_trimmed_vartime()),
         }
     })
 }
@@ -516,7 +516,7 @@ async fn token_header_cannot_pick_the_verification_algorithm() {
     let forged = encode(
         &header,
         &claims,
-        &EncodingKey::from_secret(test_key().n_b64.as_bytes()),
+        &EncodingKey::from_secret(test_key().n_b64.as_bytes()).unwrap(),
     )
     .unwrap();
 

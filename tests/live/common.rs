@@ -237,10 +237,10 @@ async fn wait_healthy(base_url: &str) {
     let http = reqwest::Client::new();
     let deadline = Instant::now() + HEALTH_TIMEOUT;
     loop {
-        if let Ok(resp) = http.get(format!("{base_url}/healthz")).send().await {
-            if resp.status().is_success() {
-                return;
-            }
+        if let Ok(resp) = http.get(format!("{base_url}/healthz")).send().await
+            && resp.status().is_success()
+        {
+            return;
         }
         assert!(
             Instant::now() < deadline,
