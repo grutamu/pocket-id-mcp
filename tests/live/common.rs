@@ -267,15 +267,16 @@ async fn bootstrap_api_keys(base_url: &str) -> (ApiKey, ApiKey) {
         resp.status()
     );
     // The cookie is flagged Secure even on a plain-http dev instance, so a
-    // cookie jar would drop it; forward it by hand.
+    // cookie jar would drop it; forward it by hand. Pocket ID v3 uses
+    // `session_token` on http:// and `__Host-session_token` on https://.
     let cookie = resp
         .headers()
         .get_all(header::SET_COOKIE)
         .iter()
         .filter_map(|v| v.to_str().ok())
-        .find(|c| c.starts_with("access_token="))
+        .find(|c| c.starts_with("session_token=") || c.starts_with("__Host-session_token="))
         .and_then(|c| c.split(';').next())
-        .expect("signup/setup returned an access_token cookie")
+        .expect("signup/setup returned a session_token cookie")
         .to_string();
 
     let mint = |name: &'static str| {
@@ -309,8 +310,7 @@ async fn bootstrap_api_keys(base_url: &str) -> (ApiKey, ApiKey) {
                         "apis:write",
                         "config:read",
                         "config:write",
-                        "audit-logs:read",
-                        "admin-access:write"
+                        "audit-logs:read"
                     ]
                 }))
                 .send()

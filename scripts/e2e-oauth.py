@@ -140,7 +140,7 @@ r = session.post(f"{POCKET_URL}/api/signup/setup",
                  json={"username": "admin", "email": "admin@example.com"})
 r.raise_for_status()
 desecure()
-check("admin bootstrap via signup/setup", "access_token" in session.cookies)
+check("admin bootstrap via signup/setup", "session_token" in session.cookies)
 
 r = session.post(f"{POCKET_URL}/api/api-keys",
                  json={
