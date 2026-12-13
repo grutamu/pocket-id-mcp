@@ -124,10 +124,10 @@ impl Authenticator {
         // upstream fetch, and the fresh-cache re-check below turns the
         // queued ones into cache hits.
         let mut slot = self.jwks.write().await;
-        if let Some(cache) = slot.as_ref() {
-            if cache.fetched_at.elapsed() < JWKS_REFRESH_COOLDOWN {
-                return Ok(cache.keys.clone());
-            }
+        if let Some(cache) = slot.as_ref()
+            && cache.fetched_at.elapsed() < JWKS_REFRESH_COOLDOWN
+        {
+            return Ok(cache.keys.clone());
         }
         let jwks: JwkSet = self
             .http
@@ -311,5 +311,8 @@ fn allowed_algorithms(jwk: &Jwk) -> Result<Vec<Algorithm>, AuthError> {
         AlgorithmParameters::OctetKey(_) => Err(AuthError::Internal(
             "issuer JWKS contains a symmetric key; refusing to verify against it".to_string(),
         )),
+        other => Err(AuthError::Unauthorized(format!(
+            "token signed with a key of unsupported type {other:?}"
+        ))),
     }
 }

@@ -217,10 +217,9 @@ fn collapse_nullable_types(value: &mut serde_json::Value) {
             // An inlined `Option<Enum>` merges to `"type": ["string", "null"]`
             // with a null in the value list; dropping the null branch of the
             // type must drop it from the enum too.
-            if removed_null_type {
-                if let Some(serde_json::Value::Array(values)) = map.get_mut("enum") {
-                    values.retain(|v| !v.is_null());
-                }
+            if removed_null_type && let Some(serde_json::Value::Array(values)) = map.get_mut("enum")
+            {
+                values.retain(|v| !v.is_null());
             }
             for v in map.values_mut() {
                 collapse_nullable_types(v);
@@ -280,7 +279,7 @@ fn collapse_nullable_anyof(value: &mut serde_json::Value) {
 #[tool_handler(router = self.tool_router)]
 #[prompt_handler(router = self.prompt_router)]
 impl ServerHandler for PocketIdServer {
-    fn get_info(&self) -> ServerInfo {
+    fn get_info(&self) -> ServerConfig {
         let mode = if self.config.read_only {
             "read-only mode: only read tools are available"
         } else if self.config.allow_dangerous {
@@ -289,7 +288,7 @@ impl ServerHandler for PocketIdServer {
             "read and write tools available; dangerous operations (user deletion, \
              passkey deletion, login-credential minting, API-key revocation) are disabled"
         };
-        ServerInfo::new(
+        ServerConfig::new(
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_prompts()
